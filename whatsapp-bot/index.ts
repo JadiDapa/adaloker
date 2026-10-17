@@ -23,6 +23,8 @@ import { format } from "date-fns";
 /** Prefix that triggers an AI-dump add — e.g. "/loker Backend Engineer @ Acme, remote, ...",
  * or "/loker https://..." to scrape a job posting URL (same as the web app's URL tab). */
 const TRIGGER_PREFIX = "/loker";
+/** Shortcut for "/loker <link>": a slash glued straight onto a job URL — "/https://...". */
+const LINK_SHORTCUT_PATTERN = /^\/(https?:\/\/\S+)$/i;
 /** Sent by any member (even unlinked ones) to reveal a group chat's JID for setup. */
 const ID_COMMAND = "/id";
 /** Checks whether the shared Gemini key can still generate (quota/credit/key status). */
@@ -162,6 +164,7 @@ async function handleMessage(sock: ReturnType<typeof makeWASocket>, msg: WAMessa
         "🤖 Adaloker bot commands",
         `${TRIGGER_PREFIX} <text> — add a loker from a job posting/notes`,
         `${TRIGGER_PREFIX} <link> — add a loker by scraping the job page`,
+        "/<link> — same, shorter, e.g. /https://glints.com/...",
         `${LIST_COMMAND} — newest 10 loker (${LIST_COMMAND} 20, ${LIST_COMMAND} all for more)`,
         `${LIST_COMMAND} <status> — filter by your status, e.g. ${LIST_COMMAND} wishlist, ${LIST_COMMAND} applied all`,
         `${SET_COMMAND} <#> <status> — change your status, e.g. ${SET_COMMAND} 12 lamar`,
@@ -184,7 +187,8 @@ async function handleMessage(sock: ReturnType<typeof makeWASocket>, msg: WAMessa
   const isMeCommand = lowerText === ME_COMMAND;
   const isListCommand = lowerText === LIST_COMMAND || lowerText.startsWith(`${LIST_COMMAND} `);
   const isSetCommand = lowerText === SET_COMMAND || lowerText.startsWith(`${SET_COMMAND} `);
-  const isLokerCommand = lowerText.startsWith(TRIGGER_PREFIX);
+  const linkShortcutUrl = text.match(LINK_SHORTCUT_PATTERN)?.[1];
+  const isLokerCommand = lowerText.startsWith(TRIGGER_PREFIX) || Boolean(linkShortcutUrl);
   if (!isAiCommand && !isMeCommand && !isListCommand && !isSetCommand && !isLokerCommand) return;
 
   const group = await GroupService.findByWhatsappJid(remoteJid);
@@ -332,7 +336,7 @@ Statuses: wishlist, applied/lamar, oa, interview/wawancara, offer, rejected/dito
     return;
   }
 
-  const dumpText = text.slice(TRIGGER_PREFIX.length).trim();
+  const dumpText = linkShortcutUrl ?? text.slice(TRIGGER_PREFIX.length).trim();
   if (!dumpText) {
     await reply(`Send "${TRIGGER_PREFIX}" followed by the job posting/email/notes to add it.`);
     return;

@@ -2,7 +2,6 @@
 
 import {
   useEffect,
-  useMemo,
   useRef,
   useState,
   useTransition,
@@ -46,18 +45,24 @@ import {
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge, statusLabel } from "./StatusBadge";
-import { ApplicationDetailSheet } from "./ApplicationDetailSheet";
 import { EditableField, SalaryField } from "./EditableField";
 import { SOURCE_PLATFORM_DATALIST_ID } from "./source-platforms";
-import {
-  createJobApplication,
-  deleteJobApplication,
-  updateMyApplicationStatus,
-  updateJobApplicationFields,
-} from "@/app/action/job-application.action";
+import { createJobApplication } from "@/app/action/job-application.action";
 import { ApplicationStatusValues } from "@/servers/validators/job-application.validator";
 import type { ApplicationStatus } from "@/generated/prisma";
 import { firstName, cn } from "@/lib/utils";
+import { useBoard } from "./board-context";
+import {
+  ADDED_BY_FILTER_ALL,
+  APPLIED_FILTER_ALL,
+  STATUS_FILTER_ALL,
+  getMyAppliedAt,
+  getMyStatus,
+  type AppliedFilter,
+  type ApplicationFilters,
+  type SortKey,
+  type StatusFilter,
+} from "./use-application-filters";
 import type { Application } from "./types";
 
 type ColumnId =
@@ -139,49 +144,6 @@ const COLUMNS: {
   { id: "actions", label: "", width: 96, minWidth: 96 },
 ];
 
-const STATUS_FILTER_ALL = "ALL" as const;
-type StatusFilter = typeof STATUS_FILTER_ALL | ApplicationStatus;
-const ADDED_BY_FILTER_ALL = "ALL" as const;
-const APPLIED_FILTER_ALL = "ALL" as const;
-type AppliedFilter = typeof APPLIED_FILTER_ALL | "APPLIED" | "NOT_APPLIED";
-type SortDirection = "asc" | "desc";
-
-function getMemberStatus(app: Application, viewerAccountId: string) {
-  return app.memberStatuses.find((m) => m.accountId === viewerAccountId);
-}
-
-/** Extracts a comparable value for each sortable column — numeric where it
- * makes sense (dates, salary, headcount) so sorting is by magnitude, not
- * lexical string order. */
-function getSortValue(
-  app: Application,
-  viewerAccountId: string,
-  key: ColumnId,
-): string | number {
-  switch (key) {
-    case "company":
-      return app.company.toLowerCase();
-    case "position":
-      return app.position.toLowerCase();
-    case "status": {
-      const status = getMemberStatus(app, viewerAccountId)?.status ?? "WISHLIST";
-      return ApplicationStatusValues.indexOf(status);
-    }
-    case "sourcePlatform":
-      return (app.sourcePlatform ?? "").toLowerCase();
-    case "salary": {
-      const digits = (app.salary ?? "").replace(/[^0-9]/g, "");
-      return digits ? Number(digits) : -Infinity;
-    }
-    case "appliedUsers":
-      return app.memberStatuses.filter((m) => m.status !== "WISHLIST").length;
-    case "addedBy":
-      return app.createdBy.name.toLowerCase();
-    default:
-      return 0;
-  }
-}
-
 const MAX_COLUMN_WIDTH = 600;
 /** A sliver of trailing, unstyled column so the row's shadow (applied to
  * the <tr>, which doesn't clip to border-radius) has room to bleed past the
@@ -220,14 +182,16 @@ function ResizeHandle({ onResize }: { onResize: (dx: number) => void }) {
   );
 }
 
+/** Desktop (`lg+`) board view — a resizable, sortable, inline-editable table.
+ * Filter/sort state lives in the board (shared with the mobile list). */
 export function ApplicationsTable({
   groupId,
-  viewerAccountId,
-  applications,
+  filters,
+  hasApplications,
 }: {
   groupId: string;
-  viewerAccountId: string;
-  applications: Application[];
+  filters: ApplicationFilters;
+  hasApplications: boolean;
 }) {
   const [widths, setWidths] = useState<Record<ColumnId, number>>(
     () =>
@@ -239,68 +203,21 @@ export function ApplicationsTable({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState({ left: false, right: false });
   const [containerWidth, setContainerWidth] = useState(0);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(STATUS_FILTER_ALL);
-  const [addedByFilter, setAddedByFilter] = useState<string>(ADDED_BY_FILTER_ALL);
-  const [appliedFilter, setAppliedFilter] = useState<AppliedFilter>(APPLIED_FILTER_ALL);
-  const [sortKey, setSortKey] = useState<ColumnId | null>(null);
-  const [sortDir, setSortDir] = useState<SortDirection>("asc");
-
-  const toggleSort = (id: ColumnId) => {
-    if (sortKey === id) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(id);
-      setSortDir("asc");
-    }
-  };
-
-  const creators = useMemo(() => {
-    const byId = new Map(applications.map((app) => [app.createdBy.id, app.createdBy]));
-    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [applications]);
-
-  const visibleApplications = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const filtered = applications.filter((app) => {
-      const matchesSearch =
-        !query ||
-        [app.company, app.position, app.location ?? "", app.salary ?? "", app.sourcePlatform ?? ""].some(
-          (field) => field.toLowerCase().includes(query),
-        );
-      const matchesStatus =
-        statusFilter === STATUS_FILTER_ALL ||
-        (getMemberStatus(app, viewerAccountId)?.status ?? "WISHLIST") === statusFilter;
-      const matchesAddedBy =
-        addedByFilter === ADDED_BY_FILTER_ALL || app.createdBy.id === addedByFilter;
-      const myStatus = getMemberStatus(app, viewerAccountId)?.status ?? "WISHLIST";
-      const matchesApplied =
-        appliedFilter === APPLIED_FILTER_ALL ||
-        (appliedFilter === "APPLIED" ? myStatus !== "WISHLIST" : myStatus === "WISHLIST");
-      return matchesSearch && matchesStatus && matchesAddedBy && matchesApplied;
-    });
-
-    if (!sortKey) return filtered;
-
-    return [...filtered].sort((a, b) => {
-      const va = getSortValue(a, viewerAccountId, sortKey);
-      const vb = getSortValue(b, viewerAccountId, sortKey);
-      const cmp =
-        typeof va === "number" && typeof vb === "number"
-          ? va - vb
-          : String(va).localeCompare(String(vb));
-      return sortDir === "asc" ? cmp : -cmp;
-    });
-  }, [
-    applications,
+  const {
     search,
+    setSearch,
     statusFilter,
+    setStatusFilter,
     addedByFilter,
+    setAddedByFilter,
     appliedFilter,
+    setAppliedFilter,
     sortKey,
     sortDir,
-    viewerAccountId,
-  ]);
+    toggleSort,
+    creators,
+    visibleApplications,
+  } = filters;
 
   const updateScrollShadows = () => {
     const el = scrollRef.current;
@@ -315,7 +232,7 @@ export function ApplicationsTable({
     updateScrollShadows();
     window.addEventListener("resize", updateScrollShadows);
     return () => window.removeEventListener("resize", updateScrollShadows);
-  }, [applications.length]);
+  }, [visibleApplications.length]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -352,7 +269,7 @@ export function ApplicationsTable({
   ) as Record<ColumnId, number>;
 
   return (
-    <div className="space-y-3">
+    <div className="hidden space-y-3 lg:block">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-40 flex-1">
           <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
@@ -407,7 +324,7 @@ export function ApplicationsTable({
         </Select>
       </div>
 
-      {applications.length > 0 && visibleApplications.length === 0 ? (
+      {hasApplications && visibleApplications.length === 0 ? (
         <p className="text-muted-foreground py-10 text-center text-sm">
           No applications match your search or filters.
         </p>
@@ -433,7 +350,7 @@ export function ApplicationsTable({
                       style={
                         c.id === "company" ? { left: ROW_NUMBER_WIDTH } : undefined
                       }
-                      onClick={c.sortable ? () => toggleSort(c.id) : undefined}
+                      onClick={c.sortable ? () => toggleSort(c.id as SortKey) : undefined}
                       className={cn(
                         "neu-flat relative text-xs font-semibold tracking-wide text-muted-foreground uppercase",
                         c.id === "rowNumber" && "sticky left-0 z-20 text-center",
@@ -467,13 +384,7 @@ export function ApplicationsTable({
               </TableHeader>
               <TableBody>
                 {visibleApplications.map((app, index) => (
-                  <ApplicationRow
-                    key={app.id}
-                    rowNumber={index + 1}
-                    groupId={groupId}
-                    viewerAccountId={viewerAccountId}
-                    application={app}
-                  />
+                  <ApplicationRow key={app.id} rowNumber={index + 1} application={app} />
                 ))}
                 <QuickAddRow groupId={groupId} />
               </TableBody>
@@ -598,73 +509,30 @@ function QuickAddRow({ groupId }: { groupId: string }) {
 
 function ApplicationRow({
   rowNumber,
-  groupId,
-  viewerAccountId,
   application,
 }: {
   rowNumber: number;
-  groupId: string;
-  viewerAccountId: string;
   application: Application;
 }) {
-  const [isPending, startTransition] = useTransition();
+  const { viewer, actions, openDetail } = useBoard();
 
-  const myStatusRow = application.memberStatuses.find(
-    (m) => m.accountId === viewerAccountId,
-  );
-  const myStatus: ApplicationStatus = myStatusRow?.status ?? "WISHLIST";
-  const myAppliedAt = myStatusRow?.appliedAt ?? null;
+  const myStatus: ApplicationStatus = getMyStatus(application, viewer.id);
+  const myAppliedAt = getMyAppliedAt(application, viewer.id);
 
   const appliedUsers = application.memberStatuses.filter(
     (m) => m.status !== "WISHLIST",
   );
 
-  const handleStatusChange = (status: string) => {
-    startTransition(async () => {
-      const result = await updateMyApplicationStatus(groupId, application.id, {
-        status,
-        ...(status !== "WISHLIST" && !myAppliedAt
-          ? { appliedAt: new Date().toISOString().slice(0, 10) }
-          : {}),
-      });
-      if (!result.ok) toast.error(result.error);
-    });
-  };
-
-  const handleAppliedAtChange = (value: string) => {
-    startTransition(async () => {
-      const result = await updateMyApplicationStatus(groupId, application.id, {
-        appliedAt: value,
-      });
-      if (!result.ok) toast.error(result.error);
-    });
-  };
-
-  const handleDelete = () => {
-    startTransition(async () => {
-      const result = await deleteJobApplication(groupId, application.id);
-      if (!result.ok) toast.error(result.error);
-      else toast.success(result.message);
-    });
-  };
-
   const handleFieldSave = (
     field: "company" | "position" | "location" | "salary" | "sourcePlatform",
     value: string,
-  ) => {
-    startTransition(async () => {
-      const result = await updateJobApplicationFields(groupId, application.id, {
-        [field]: value,
-      });
-      if (!result.ok) toast.error(result.error);
-    });
-  };
+  ) => actions.saveField(application, field, value);
 
   return (
     <TableRow
       className={cn(
         "neu-raised-sm rounded-xl [&>td:first-child]:rounded-l-xl [&>td:last-child]:rounded-r-xl hover:neu-raised",
-        isPending && "opacity-60",
+        myStatus === "NOT_INTERESTED" && "opacity-60",
       )}
     >
       <TableCell className="neu-flat text-muted-foreground sticky left-0 z-10 px-1 text-center text-sm">
@@ -709,7 +577,10 @@ function ApplicationRow({
       </TableCell>
       <TableCell>
         <div className="flex flex-col items-start gap-1">
-          <Select value={myStatus} onValueChange={handleStatusChange}>
+          <Select
+            value={myStatus}
+            onValueChange={(v) => actions.setStatus(application, v as ApplicationStatus)}
+          >
             <SelectTrigger className="h-auto w-auto border-none p-0 shadow-none [&_svg]:hidden">
               <StatusBadge status={myStatus} />
             </SelectTrigger>
@@ -738,7 +609,7 @@ function ApplicationRow({
                 defaultValue={
                   myAppliedAt ? format(myAppliedAt, "yyyy-MM-dd") : ""
                 }
-                onChange={(e) => handleAppliedAtChange(e.target.value)}
+                onChange={(e) => actions.setAppliedAt(application, e.target.value)}
               />
             </PopoverContent>
           </Popover>
@@ -782,27 +653,23 @@ function ApplicationRow({
       </TableCell>
       <TableCell>
         <div className="flex items-center justify-end gap-1">
-          <ApplicationDetailSheet
-            groupId={groupId}
-            viewerAccountId={viewerAccountId}
-            application={application}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            title="View details"
+            aria-label="View details"
+            onClick={() => openDetail(application.id)}
           >
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8"
-              title="View details"
-            >
-              <Info className="size-4" />
-            </Button>
-          </ApplicationDetailSheet>
+            <Info className="size-4" />
+          </Button>
           <Button
             variant="ghost"
             size="icon"
             className="size-8 text-destructive hover:text-destructive"
-            disabled={isPending}
-            onClick={handleDelete}
+            onClick={() => actions.requestDelete(application)}
             title="Delete"
+            aria-label="Delete"
           >
             <Trash2 className="size-4" />
           </Button>

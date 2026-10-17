@@ -270,11 +270,76 @@
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* ---- Mobile app shell ----
+   Heights of the fixed top bar / bottom tab bar (below `lg`), plus safe-area
+   aware paddings so content clears the notch and the home indicator when the
+   app runs installed (viewport-fit=cover, see app/layout.tsx). */
+:root {
+  --top-bar-h: 3.5rem;
+  --bottom-nav-h: 4.25rem;
+}
+
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Bottom padding for scroll content so the last item clears the bottom nav. */
+@utility pb-nav {
+  padding-bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom) + 1.5rem);
+}
+
+/* Touch feedback for tappable surfaces — sinks into the surface on press. */
+@utility neu-press {
+  transition-property: box-shadow, transform, background-color;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  -webkit-user-select: none;
+  user-select: none;
+  &:active {
+    transform: scale(0.98);
+    box-shadow: var(--shadow-pressed-sm);
+  }
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
   body {
     @apply bg-background text-foreground;
+    overscroll-behavior-y: none;
+  }
+  a,
+  button,
+  [role="button"],
+  input,
+  select,
+  textarea,
+  label {
+    touch-action: manipulation;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

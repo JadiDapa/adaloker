@@ -6,8 +6,9 @@ import { cn } from "@/lib/utils";
 const VARIANT_CLASSES = {
   inline:
     "truncate rounded-sm bg-transparent px-1 py-0.5 neu-transition hover:bg-muted/50 focus:bg-background focus-visible:neu-focus-ring",
+  // 16px text (and a taller touch target) below lg so iOS doesn't zoom on focus.
   field:
-    "neu-pressed-sm neu-transition h-8 rounded-md bg-background px-2 text-sm focus-visible:neu-focus-ring",
+    "neu-pressed-sm neu-transition h-10 rounded-md bg-background px-2 text-base focus-visible:neu-focus-ring lg:h-8 lg:text-sm",
 } as const;
 
 type Variant = keyof typeof VARIANT_CLASSES;

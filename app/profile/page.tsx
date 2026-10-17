@@ -1,6 +1,8 @@
 import { requireAccount } from "@/lib/clerk-session";
 import { PersonalProfileService } from "@/servers/services/personal-profile.service";
+import { UserButton } from "@clerk/nextjs";
 import { AppShell } from "@/components/shared/AppShell";
+import { ToggleTheme } from "@/components/shared/ToggleTheme";
 import { ProfileForm } from "@/components/profile/ProfileForm";
 import { ResumeCard } from "@/components/profile/ResumeCard";
 import { DocumentsCard } from "@/components/profile/DocumentsCard";
@@ -25,23 +27,24 @@ export default async function ProfilePage() {
     : emptyProfileForm();
 
   return (
-    <AppShell>
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold">Your profile</h1>
-        <p className="text-muted-foreground text-sm">
-          Private to you — used to prefill applications and keep your CV data in one place.
-        </p>
-      </div>
-      <div className="mb-6">
+    <AppShell
+      title="Your profile"
+      subtitle="Private to you — used to prefill applications and keep your CV data in one place."
+      mobileActions={
+        <>
+          <ToggleTheme />
+          <span className="flex size-11 items-center justify-center">
+            <UserButton />
+          </span>
+        </>
+      }
+    >
+      <div className="space-y-4 lg:space-y-6">
         <ResumeCard resumeUrl={profile?.resumeUrl ?? null} resumeName={profile?.resumeName ?? null} />
-      </div>
-      <div className="mb-6">
         <DocumentsCard documents={profile?.documents ?? []} />
-      </div>
-      <div className="mb-6">
         <WhatsappLinkCard whatsappPhone={account.whatsappPhone} />
+        <ProfileForm defaultValues={defaultValues} />
       </div>
-      <ProfileForm defaultValues={defaultValues} />
     </AppShell>
   );
 }

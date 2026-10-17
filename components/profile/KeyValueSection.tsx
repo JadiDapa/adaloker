@@ -23,19 +23,30 @@ export function KeyValueSection({
   return (
     <div className="space-y-3">
       {fields.map((field, index) => (
-        <div key={field.id} className="flex items-start gap-2">
+        // Phones: label input on top (with delete beside it), value full width below.
+        <div
+          key={field.id}
+          className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-1.5 sm:flex sm:items-start sm:gap-2"
+        >
           <Input
-            className="w-40 shrink-0"
+            className="text-muted-foreground font-medium sm:w-40 sm:shrink-0 sm:font-normal sm:text-foreground"
             placeholder="Field name"
+            aria-label="Field name"
             {...register(`${name}.${index}.label` as const)}
           />
-          <Input className="flex-1" placeholder="Value" {...register(`${name}.${index}.value` as const)} />
+          <Input
+            className="col-span-2 sm:flex-1"
+            placeholder="Value"
+            aria-label="Value"
+            {...register(`${name}.${index}.value` as const)}
+          />
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="shrink-0"
+            className="col-start-2 row-start-1 shrink-0"
             onClick={() => remove(index)}
+            aria-label="Remove field"
           >
             <Trash2 className="size-4" />
           </Button>

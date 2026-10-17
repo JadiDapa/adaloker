@@ -24,42 +24,81 @@ export function WorkExperienceSection({ control }: { control: Control<PersonalPr
 
   return (
     <div className="space-y-3">
-      {fields.length > 0 ? (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              {COLUMNS.map((label) => (
-                <TableHead key={label}>{label}</TableHead>
+      {/* Phones/tablets: one stacked card per job instead of a sideways-scrolling table. */}
+      {fields.length > 0 && (
+        <ul className="space-y-3 lg:hidden">
+          {fields.map((entry, index) => (
+            <li key={entry.id} className="neu-pressed-sm space-y-3 rounded-2xl p-3">
+              {COLUMNS.map((label, colIndex) => (
+                <div key={label} className="space-y-1">
+                  <Label className="text-muted-foreground text-xs">{label}</Label>
+                  <Controller
+                    control={control}
+                    name={`workExperience.${index}.fields.${colIndex}.value`}
+                    render={({ field }) => <Input placeholder={label} {...field} />}
+                  />
+                </div>
               ))}
-              <TableHead className="w-0" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {fields.map((entry, index) => (
-              <TableRow key={entry.id}>
-                {COLUMNS.map((label, colIndex) => (
-                  <TableCell key={label}>
-                    <Controller
-                      control={control}
-                      name={`workExperience.${index}.fields.${colIndex}.value`}
-                      render={({ field }) => (
-                        <Input className="h-8 w-36 min-w-0" placeholder={label} {...field} />
-                      )}
-                    />
-                  </TableCell>
+              <div className="space-y-1">
+                <Label className="text-muted-foreground text-xs">Detail</Label>
+                <Controller
+                  control={control}
+                  name={`workExperience.${index}.fields.${DETAIL_INDEX}.value`}
+                  render={({ field }) => <Textarea rows={4} {...field} />}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-destructive"
+                onClick={() => remove(index)}
+              >
+                <Trash2 className="size-4" />
+                Remove job
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {fields.length > 0 ? (
+        <div className="hidden lg:block">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {COLUMNS.map((label) => (
+                  <TableHead key={label}>{label}</TableHead>
                 ))}
-                <TableCell>
-                  <div className="flex items-center gap-1">
-                    <DetailSheet control={control} entryIndex={index} />
-                    <Button type="button" variant="ghost" size="icon" onClick={() => remove(index)}>
-                      <Trash2 className="size-4" />
-                    </Button>
-                  </div>
-                </TableCell>
+                <TableHead className="w-0" />
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {fields.map((entry, index) => (
+                <TableRow key={entry.id}>
+                  {COLUMNS.map((label, colIndex) => (
+                    <TableCell key={label}>
+                      <Controller
+                        control={control}
+                        name={`workExperience.${index}.fields.${colIndex}.value`}
+                        render={({ field }) => (
+                          <Input className="h-8 w-36 min-w-0" placeholder={label} {...field} />
+                        )}
+                      />
+                    </TableCell>
+                  ))}
+                  <TableCell>
+                    <div className="flex items-center gap-1">
+                      <DetailSheet control={control} entryIndex={index} />
+                      <Button type="button" variant="ghost" size="icon" onClick={() => remove(index)}>
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       ) : (
         <p className="text-muted-foreground text-sm">No work experience added yet.</p>
       )}

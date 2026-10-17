@@ -71,7 +71,7 @@ export function DocumentsCard({ documents }: { documents: ProfileDocument[] }) {
 
         <div className="flex flex-wrap items-center gap-3">
           <Input
-            className="w-48"
+            className="w-full sm:w-48"
             placeholder="Document name (e.g. KTP)"
             value={label}
             onChange={(e) => setLabel(e.target.value)}

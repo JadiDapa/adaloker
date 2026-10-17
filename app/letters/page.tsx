@@ -12,14 +12,10 @@ export default async function LettersPage() {
   ]);
 
   return (
-    <AppShell>
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold">Application letters</h1>
-        <p className="text-muted-foreground text-sm">
-          Generate a cover letter PDF from your saved template. Letters are kept for 7 days,
-          then automatically deleted.
-        </p>
-      </div>
+    <AppShell
+      title="Application letters"
+      subtitle="Generate a cover letter PDF from your saved template. Letters are kept for 7 days, then automatically deleted."
+    >
       <ApplicationLetterCard letterTemplate={profile?.letterTemplate ?? null} letters={letters} />
     </AppShell>
   );

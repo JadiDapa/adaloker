@@ -22,13 +22,16 @@ export default async function GroupSettingsPage({
   if (!group || !membership) return null;
 
   return (
-    <AppShell>
-      <h1 className="mb-6 text-2xl font-semibold">{group.name} settings</h1>
-
+    <AppShell
+      title={`${group.name} settings`}
+      backHref={`/groups/${groupId}`}
+      backLabel={group.name}
+    >
       <div className="space-y-6">
         <InviteCodeCard
           key={group.inviteCode}
           groupId={groupId}
+          groupName={group.name}
           inviteCode={group.inviteCode}
           isOwner={membership.role === "OWNER"}
         />
@@ -42,19 +45,28 @@ export default async function GroupSettingsPage({
 
         <Card>
           <CardHeader>
-            <CardTitle>Members</CardTitle>
+            <CardTitle>
+              Members <span className="text-muted-foreground font-normal">· {members.length}</span>
+            </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {members.map((m) => (
-              <div key={m.id} className="flex items-center gap-3">
-                <Avatar className="size-8">
-                  <AvatarImage src={m.account.imageUrl ?? undefined} />
-                  <AvatarFallback>{m.account.name.slice(0, 2).toUpperCase()}</AvatarFallback>
-                </Avatar>
-                <span className="flex-1 text-sm">{m.account.name}</span>
-                {m.role === "OWNER" && <Badge variant="secondary">Owner</Badge>}
-              </div>
-            ))}
+          <CardContent>
+            <ul className="divide-border/70 divide-y">
+              {members.map((m) => (
+                <li key={m.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                  <Avatar size="lg">
+                    <AvatarImage src={m.account.imageUrl ?? undefined} />
+                    <AvatarFallback>{m.account.name.slice(0, 2).toUpperCase()}</AvatarFallback>
+                  </Avatar>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                    {m.account.name}
+                    {m.account.id === account.id && (
+                      <span className="text-muted-foreground font-normal"> (you)</span>
+                    )}
+                  </span>
+                  {m.role === "OWNER" && <Badge variant="secondary">Owner</Badge>}
+                </li>
+              ))}
+            </ul>
           </CardContent>
         </Card>
       </div>

@@ -74,25 +74,32 @@ function EntryFields({
   });
 
   return (
-    <div className="grid gap-2 sm:grid-cols-2">
+    <div className="grid gap-3 sm:grid-cols-2 sm:gap-2">
       {fields.map((field, fieldIndex) => (
-        <div key={field.id} className="flex items-center gap-2">
+        // Phones: label on top (with delete beside it), value full width below.
+        <div
+          key={field.id}
+          className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1.5 sm:flex sm:gap-2"
+        >
           <Input
-            className="w-32 shrink-0 text-xs"
+            className="text-muted-foreground font-medium sm:w-32 sm:shrink-0 sm:text-xs sm:font-normal sm:text-foreground"
             placeholder="Field name"
+            aria-label="Field name"
             {...register(`${name}.${entryIndex}.fields.${fieldIndex}.label` as const)}
           />
           <Input
-            className="flex-1"
+            className="col-span-2 sm:flex-1"
             placeholder="Value"
+            aria-label="Value"
             {...register(`${name}.${entryIndex}.fields.${fieldIndex}.value` as const)}
           />
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="size-8 shrink-0"
+            className="col-start-2 row-start-1 size-9 shrink-0 sm:size-8"
             onClick={() => remove(fieldIndex)}
+            aria-label="Remove field"
           >
             <Trash2 className="size-3.5" />
           </Button>

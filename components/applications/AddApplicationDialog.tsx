@@ -1,25 +1,18 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { Plus, Sparkles, Link as LinkIcon } from "lucide-react";
+import { ClipboardPaste, Plus, Sparkles, Link as LinkIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ResponsiveDialog } from "@/components/shared/ResponsiveDialog";
+import { SegmentedControl } from "@/components/shared/SegmentedControl";
 import {
   JobApplicationFormSchema,
   ApplicationStatusValues,
@@ -46,57 +39,57 @@ const EMPTY_FORM: JobApplicationFormDTO = {
   notes: "",
 };
 
-export function AddApplicationDialog({ groupId }: { groupId: string }) {
+type Mode = "dump" | "url" | "manual";
+
+/** Add-a-loker flow (AI dump / URL / manual). A right-side sheet on desktop and
+ * a full-height bottom sheet on mobile; pass `trigger` to open it from e.g. the
+ * mobile FAB instead of the default button. */
+export function AddApplicationDialog({
+  groupId,
+  trigger,
+}: {
+  groupId: string;
+  trigger?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<Mode>("dump");
+  const done = () => setOpen(false);
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        <Button>
-          <Plus className="size-4" />
-          Add application
-        </Button>
-      </SheetTrigger>
-      <SheetContent className="w-full gap-0 data-[side=right]:sm:max-w-2xl">
-        <SheetHeader>
-          <SheetTitle>Add job application</SheetTitle>
-          <SheetDescription>
-            Fill the form manually, or paste anything (an email, a job posting, a note) and let
-            AI figure out the fields.
-          </SheetDescription>
-        </SheetHeader>
-        <div className="flex-1 overflow-y-auto px-6 pb-6">
-          <Tabs defaultValue="dump">
-            <TabsList className="w-full">
-              <TabsTrigger value="dump" className="flex-1">
-                <Sparkles className="size-4" />
-                AI dump
-              </TabsTrigger>
-              <TabsTrigger value="url" className="flex-1">
-                <LinkIcon className="size-4" />
-                From URL
-              </TabsTrigger>
-              <TabsTrigger value="manual" className="flex-1">
-                Manual
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value="manual">
-              <ApplicationForm
-                groupId={groupId}
-                defaultValues={EMPTY_FORM}
-                onDone={() => setOpen(false)}
-              />
-            </TabsContent>
-            <TabsContent value="dump">
-              <AiDumpFlow groupId={groupId} onDone={() => setOpen(false)} />
-            </TabsContent>
-            <TabsContent value="url">
-              <UrlDumpFlow groupId={groupId} onDone={() => setOpen(false)} />
-            </TabsContent>
-          </Tabs>
-        </div>
-      </SheetContent>
-    </Sheet>
+    <ResponsiveDialog
+      open={open}
+      onOpenChange={setOpen}
+      desktop="sheet"
+      fullHeight
+      trigger={
+        trigger ?? (
+          <Button>
+            <Plus className="size-4" />
+            Add application
+          </Button>
+        )
+      }
+      title="Add job application"
+      description="Paste anything (an email, a job posting, a note) and let AI figure out the fields — or fill them in yourself."
+      headerExtra={
+        <SegmentedControl
+          aria-label="How to add"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: "dump", label: "AI dump", icon: <Sparkles /> },
+            { value: "url", label: "URL", icon: <LinkIcon /> },
+            { value: "manual", label: "Manual" },
+          ]}
+        />
+      }
+    >
+      {mode === "manual" && (
+        <ApplicationForm groupId={groupId} defaultValues={EMPTY_FORM} onDone={done} />
+      )}
+      {mode === "dump" && <AiDumpFlow groupId={groupId} onDone={done} />}
+      {mode === "url" && <UrlDumpFlow groupId={groupId} onDone={done} />}
+    </ResponsiveDialog>
   );
 }
 
@@ -158,7 +151,7 @@ function AiDumpFlow({ groupId, onDone }: { groupId: string; onDone: () => void }
         />
       </div>
       <div className="flex justify-end">
-        <Button type="button" onClick={handleParse} disabled={isPending || !text.trim()}>
+        <Button type="button" size="lg" className="w-full sm:w-auto" onClick={handleParse} disabled={isPending || !text.trim()}>
           <Sparkles className="size-4" />
           {isPending ? "Parsing..." : "Parse with AI"}
         </Button>
@@ -171,6 +164,18 @@ function UrlDumpFlow({ groupId, onDone }: { groupId: string; onDone: () => void 
   const [isPending, startTransition] = useTransition();
   const [url, setUrl] = useState("");
   const [extracted, setExtracted] = useState<JobApplicationFormDTO | null>(null);
+
+  // Clipboard read needs a user gesture (and permission on some browsers), so
+  // it only happens when the Paste button is tapped.
+  const handlePaste = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (/^https?:\/\/\S+$/i.test(text)) setUrl(text);
+      else toast.error("Clipboard doesn't contain a link");
+    } catch {
+      toast.error("Couldn't read the clipboard — paste it manually");
+    }
+  };
 
   const handleParse = () => {
     startTransition(async () => {
@@ -217,20 +222,35 @@ function UrlDumpFlow({ groupId, onDone }: { groupId: string; onDone: () => void 
     <div className="space-y-4 pt-2">
       <div className="space-y-2">
         <Label htmlFor="dump-url">Job posting URL</Label>
-        <Input
-          id="dump-url"
-          type="url"
-          placeholder="https://www.jobstreet.co.id/job/..."
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-        />
+        <div className="flex gap-2">
+          <Input
+            id="dump-url"
+            type="url"
+            inputMode="url"
+            autoCapitalize="off"
+            autoCorrect="off"
+            placeholder="https://www.jobstreet.co.id/job/..."
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handlePaste}
+            className="shrink-0"
+            aria-label="Paste link from clipboard"
+          >
+            <ClipboardPaste className="size-4" />
+            Paste
+          </Button>
+        </div>
         <p className="text-muted-foreground text-xs">
           Works for most job listing pages. Sites that require login (e.g. LinkedIn) may not
           work — paste the text into &ldquo;AI dump&rdquo; instead.
         </p>
       </div>
       <div className="flex justify-end">
-        <Button type="button" onClick={handleParse} disabled={isPending || !url.trim()}>
+        <Button type="button" size="lg" className="w-full sm:w-auto" onClick={handleParse} disabled={isPending || !url.trim()}>
           <LinkIcon className="size-4" />
           {isPending ? "Fetching..." : "Fetch & parse"}
         </Button>
@@ -284,7 +304,7 @@ function ApplicationForm({
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4 pt-2">
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="company">Company</Label>
           <Input id="company" {...register("company")} />
@@ -298,7 +318,7 @@ function ApplicationForm({
           )}
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="location">Location</Label>
           <Input id="location" {...register("location")} />
@@ -308,7 +328,7 @@ function ApplicationForm({
           <Input id="salary" {...register("salary")} />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="jobUrl">Job URL</Label>
           <Input id="jobUrl" {...register("jobUrl")} />
@@ -323,7 +343,7 @@ function ApplicationForm({
           />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label>Your status</Label>
           <Select value={status} onValueChange={(v) => setValue("status", v as typeof status)}>
@@ -358,7 +378,7 @@ function ApplicationForm({
         />
       </div>
       <div className="flex justify-end">
-        <Button type="submit" disabled={isPending}>
+        <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={isPending}>
           {isPending ? "Saving..." : "Save application"}
         </Button>
       </div>

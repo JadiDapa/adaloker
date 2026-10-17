@@ -1,22 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ResponsiveDialog } from "@/components/shared/ResponsiveDialog";
+import { SegmentedControl } from "@/components/shared/SegmentedControl";
 import { Plus } from "lucide-react";
 import { createGroup, joinGroup } from "@/app/action/group.action";
 import {
@@ -26,43 +18,46 @@ import {
   type JoinGroupDTO,
 } from "@/servers/validators/group.validator";
 
-export function GroupDialogs() {
+type Mode = "create" | "join";
+
+/** Create-or-join dialog. Pass `trigger` to open it from something other than
+ * the default "New or join group" button (e.g. the mobile top bar's "+"). */
+export function GroupDialogs({ trigger }: { trigger?: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<Mode>("create");
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button>
-          <Plus className="size-4" />
-          New or join group
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Groups</DialogTitle>
-          <DialogDescription>
-            Create a new group to share a job-application board with friends, or join one with
-            an invite code.
-          </DialogDescription>
-        </DialogHeader>
-        <Tabs defaultValue="create">
-          <TabsList className="w-full">
-            <TabsTrigger value="create" className="flex-1">
-              Create
-            </TabsTrigger>
-            <TabsTrigger value="join" className="flex-1">
-              Join
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="create">
-            <CreateGroupForm onDone={() => setOpen(false)} />
-          </TabsContent>
-          <TabsContent value="join">
-            <JoinGroupForm onDone={() => setOpen(false)} />
-          </TabsContent>
-        </Tabs>
-      </DialogContent>
-    </Dialog>
+    <ResponsiveDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        trigger ?? (
+          <Button>
+            <Plus className="size-4" />
+            New or join group
+          </Button>
+        )
+      }
+      title="Groups"
+      description="Create a new group to share a job-application board with friends, or join one with an invite code."
+      headerExtra={
+        <SegmentedControl
+          aria-label="Create or join"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: "create", label: "Create" },
+            { value: "join", label: "Join" },
+          ]}
+        />
+      }
+    >
+      {mode === "create" ? (
+        <CreateGroupForm onDone={() => setOpen(false)} />
+      ) : (
+        <JoinGroupForm onDone={() => setOpen(false)} />
+      )}
+    </ResponsiveDialog>
   );
 }
 
@@ -92,11 +87,11 @@ function CreateGroupForm({ onDone }: { onDone: () => void }) {
         <Input id="name" placeholder="e.g. Job Hunt Squad" {...register("name")} />
         {errors.name && <p className="text-destructive text-sm">{errors.name.message}</p>}
       </div>
-      <DialogFooter>
-        <Button type="submit" disabled={isPending}>
+      <div className="flex justify-end">
+        <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={isPending}>
           {isPending ? "Creating..." : "Create group"}
         </Button>
-      </DialogFooter>
+      </div>
     </form>
   );
 }
@@ -127,18 +122,20 @@ function JoinGroupForm({ onDone }: { onDone: () => void }) {
         <Input
           id="inviteCode"
           placeholder="e.g. K3F9QX2A"
-          className="uppercase"
+          autoCapitalize="characters"
+          autoComplete="off"
+          className="font-mono tracking-widest uppercase"
           {...register("inviteCode")}
         />
         {errors.inviteCode && (
           <p className="text-destructive text-sm">{errors.inviteCode.message}</p>
         )}
       </div>
-      <DialogFooter>
-        <Button type="submit" disabled={isPending}>
+      <div className="flex justify-end">
+        <Button type="submit" size="lg" className="w-full sm:w-auto" disabled={isPending}>
           {isPending ? "Joining..." : "Join group"}
         </Button>
-      </DialogFooter>
+      </div>
     </form>
   );
 }

@@ -138,6 +138,7 @@ Commands (sent in a linked WhatsApp group chat):
   `JobApplication` in the linked group's board (source `AI_DUMP`). If the text is just a
   single http(s) link, it's scraped first with `lib/fetch-page-text.ts` (same as the web
   app's URL tab) and saved with source `URL_DUMP`, falling back to the link as `jobUrl`.
+- `/<link>` (e.g. `/https://...`) — shortcut for `/loker <link>`; same scrape path.
 - `/me` — the sender's own summary of the linked group's board:
   `JobApplicationService.getMemberOverview` returns total applications, how many the
   sender has applied to (any non-WISHLIST status, same as the web "Applied" filter), how many are
@@ -193,6 +194,27 @@ session) via `AccountService.getByClerkId`.
   `ApplicationsTable`, `StatusBadge`
 - `components/profile/` — `ProfileForm` (AI dump card + manual form with
   `useFieldArray` for experience/education), `WhatsappLinkCard`
+
+### Responsive / mobile app shell
+
+Below `lg` (1024px) the app behaves like a native mobile app; at `lg+` it's the original
+desktop layout. Mobile vs desktop markup is split with CSS (`lg:hidden` / `hidden lg:block`),
+not JS, to avoid hydration flashes — `useIsMobile()` (`hooks/use-media-query.ts`) is only
+for picking a primitive that mounts on interaction (Drawer vs Dialog/Sheet).
+
+- `AppShell` takes page chrome as props (`title`, `subtitle`, `actions` for desktop,
+  `mobileActions`/`mobileTitle`/`backHref`/`fab` for mobile) — pages don't hand-write `<h1>`s.
+  Below `lg` it renders `MobileTopBar` (collapsing large title) and `BottomNav`
+  (Board = last opened group via `lib/last-group.ts`, Groups, Letters, Profile).
+- `ResponsiveDialog` = bottom-sheet Drawer (vaul) on mobile, Dialog or right Sheet on desktop.
+  Use it for new dialogs.
+- Group board: `ApplicationsBoard` owns optimistic state + actions (`board-context.tsx`,
+  `useOptimistic`; deletes wait out a 5s Undo toast before calling the server) and filters
+  (`use-application-filters.ts`), shared by the desktop `ApplicationsTable` and the mobile
+  `ApplicationList` (swipe actions, status sheet, filter sheet). One `ApplicationDetailSheet`
+  instance serves every row.
+- Inputs must be ≥16px below `lg` (iOS zooms on focus otherwise); tap targets ≥44px.
+- `pb-nav`, `pt-safe`/`pb-safe`, `neu-press`, `no-scrollbar` utilities live in `globals.css`.
 
 ### Styling
 

@@ -21,7 +21,9 @@ export type JobApplicationCreateData = {
 const LIST_INCLUDE = {
   createdBy: { select: { id: true, name: true, imageUrl: true } },
   attachments: { orderBy: { createdAt: "asc" as const } },
-  memberStatuses: { include: { account: { select: { id: true, name: true } } } },
+  memberStatuses: {
+    include: { account: { select: { id: true, name: true, imageUrl: true } } },
+  },
 };
 
 export const JobApplicationService = {
