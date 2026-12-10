@@ -12,7 +12,9 @@
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
     "bot:whatsapp": "tsx whatsapp-bot/index.ts",
-    "cleanup:letters": "tsx scripts/cleanup-expired-application-letters.ts"
+    "mcp:jobs": "tsx mcp-server/index.ts",
+    "cleanup:letters": "tsx scripts/cleanup-expired-application-letters.ts",
+    "import:sheet": "tsx scripts/import-spreadsheet.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.4",
@@ -20,6 +22,7 @@
     "@google/genai": "^2.23.0",
     "@hapi/boom": "^10.0.1",
     "@hookform/resolvers": "^5.9.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.0",
     "@react-pdf/renderer": "^4.9.0",

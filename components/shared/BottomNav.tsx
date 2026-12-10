@@ -4,9 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useUser } from "@clerk/nextjs";
-import { FileText, LayoutGrid, Users, UserRound, type LucideIcon } from "lucide-react";
+import { FileText, LayoutGrid, UserRound, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useLastGroup } from "@/hooks/use-last-group";
 import { isPathActive } from "./NavLink";
 
 type Tab = {
@@ -34,7 +33,6 @@ function useKeyboardOpen() {
 /** Mobile/tablet tab bar (hidden at `lg`, where the pill header takes over). */
 export function BottomNav() {
   const pathname = usePathname();
-  const lastGroup = useLastGroup();
   const keyboardOpen = useKeyboardOpen();
   const { user } = useUser();
 
@@ -42,16 +40,9 @@ export function BottomNav() {
     {
       key: "board",
       label: "Board",
-      href: lastGroup ? `/groups/${lastGroup.id}` : "/groups",
+      href: "/",
       icon: LayoutGrid,
-      isActive: (p) => p.startsWith("/groups/"),
-    },
-    {
-      key: "groups",
-      label: "Groups",
-      href: "/groups",
-      icon: Users,
-      isActive: (p) => p === "/groups",
+      isActive: (p) => p === "/",
     },
     {
       key: "letters",

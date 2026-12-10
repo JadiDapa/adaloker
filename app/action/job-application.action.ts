@@ -1,80 +1,68 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAccount } from "@/lib/clerk-session";
-import { GroupService } from "@/servers/services/group.service";
-import { JobApplicationService } from "@/servers/services/job-application.service";
-import { parseJobDump } from "@/lib/ai/parse-job-dump";
+import { requireOwner } from "@/lib/clerk-session";
+import { isUniqueViolation, JobApplicationService } from "@/servers/services/job-application.service";
+import { parseJobDump, type ExtractedJobApplication } from "@/lib/ai/parse-job-dump";
 import { fetchPageText } from "@/lib/fetch-page-text";
 import {
   AiDumpSchema,
+  ApplicationAttachmentSchema,
   UrlDumpSchema,
   JobApplicationFormSchema,
-  UpdateMyApplicationStatusSchema,
-  UpdateJobApplicationFieldsSchema,
+  JobApplicationPatchSchema,
+  toApplicationData,
+  toApplicationPatch,
   type JobApplicationFormDTO,
-  type UpdateJobApplicationFieldsDTO,
+  type JobApplicationPatchDTO,
 } from "@/servers/validators/job-application.validator";
 import { ApplicationSource } from "@/generated/prisma";
-import type { ExtractedJobApplication } from "@/lib/ai/parse-job-dump";
 import { utapi } from "@/lib/uploadthing";
 
 export type ActionResult<T = void> =
   | ({ ok: true; message: string } & (T extends void ? { data?: undefined } : { data: T }))
   | { ok: false; error: string };
 
-async function requireMembership(groupId: string) {
-  const account = await requireAccount();
-  const membership = await GroupService.getMembership(groupId, account.id);
+const DUPLICATE_ID: ActionResult = { ok: false, error: "ID Unik itu sudah dipakai entri lain" };
 
-  if (!membership) throw new Error("You are not a member of this group");
-
-  return account;
-}
-
-function toDate(value: string | undefined | null) {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
+/** `dump` diisi saat entri berasal dari AI dump / URL. */
 export async function createJobApplication(
-  groupId: string,
   input: JobApplicationFormDTO,
+  dump?: { rawText: string; source: "AI_DUMP" | "URL_DUMP" },
 ): Promise<ActionResult> {
-  const account = await requireMembership(groupId);
+  await requireOwner();
 
   const parsed = JobApplicationFormSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid data" };
   }
 
-  await JobApplicationService.create({
-    groupId,
-    createdById: account.id,
-    company: parsed.data.company,
-    position: parsed.data.position,
-    location: parsed.data.location || null,
-    jobUrl: parsed.data.jobUrl || null,
-    salary: parsed.data.salary || null,
-    sourcePlatform: parsed.data.sourcePlatform || null,
-    status: parsed.data.status,
-    appliedAt: toDate(parsed.data.appliedAt),
-    notes: parsed.data.notes || null,
-    source: ApplicationSource.MANUAL,
-  });
+  try {
+    await JobApplicationService.create({
+      ...toApplicationData(parsed.data),
+      source:
+        dump?.source === "URL_DUMP"
+          ? ApplicationSource.URL_DUMP
+          : dump
+            ? ApplicationSource.AI_DUMP
+            : ApplicationSource.MANUAL,
+      rawDumpText: dump?.rawText,
+    });
+  } catch (error) {
+    if (isUniqueViolation(error, "externalId")) return DUPLICATE_ID;
+    throw error;
+  }
 
-  revalidatePath(`/groups/${groupId}`);
+  revalidatePath("/");
 
   return { ok: true, message: "Application added" };
 }
 
-/** Parses free-form pasted text into structured fields via Claude — does not save anything yet. */
+/** Parses free-form pasted text into structured fields via AI — does not save anything yet. */
 export async function parseJobApplicationDump(
-  groupId: string,
   text: string,
 ): Promise<ActionResult<ExtractedJobApplication>> {
-  await requireMembership(groupId);
+  await requireOwner();
 
   const parsed = AiDumpSchema.safeParse({ text });
   if (!parsed.success) {
@@ -89,48 +77,13 @@ export async function parseJobApplicationDump(
   }
 }
 
-export async function createJobApplicationFromDump(
-  groupId: string,
-  extracted: JobApplicationFormDTO,
-  rawDumpText: string,
-  source: typeof ApplicationSource.AI_DUMP | typeof ApplicationSource.URL_DUMP = ApplicationSource.AI_DUMP,
-): Promise<ActionResult> {
-  const account = await requireMembership(groupId);
-
-  const parsed = JobApplicationFormSchema.safeParse(extracted);
-  if (!parsed.success) {
-    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid data" };
-  }
-
-  await JobApplicationService.create({
-    groupId,
-    createdById: account.id,
-    company: parsed.data.company,
-    position: parsed.data.position,
-    location: parsed.data.location || null,
-    jobUrl: parsed.data.jobUrl || null,
-    salary: parsed.data.salary || null,
-    sourcePlatform: parsed.data.sourcePlatform || null,
-    status: parsed.data.status,
-    appliedAt: toDate(parsed.data.appliedAt),
-    notes: parsed.data.notes || null,
-    source,
-    rawDumpText,
-  });
-
-  revalidatePath(`/groups/${groupId}`);
-
-  return { ok: true, message: "Application added" };
-}
-
 /** Fetches a job posting URL and parses it into structured fields via AI — does not
  * save anything yet. Best-effort: sites that block server-side fetches or require
  * login (e.g. LinkedIn) may fail or return incomplete data. */
 export async function parseJobApplicationUrl(
-  groupId: string,
   url: string,
 ): Promise<ActionResult<ExtractedJobApplication>> {
-  await requireMembership(groupId);
+  await requireOwner();
 
   const parsed = UrlDumpSchema.safeParse({ url });
   if (!parsed.success) {
@@ -166,92 +119,61 @@ export async function parseJobApplicationUrl(
   }
 }
 
-/** Updates the current user's own status/applied-date for a job application. */
-export async function updateMyApplicationStatus(
-  groupId: string,
-  applicationId: string,
-  input: { status?: string; appliedAt?: string },
+/** Updates any subset of fields, including status and applied date. */
+export async function updateJobApplication(
+  id: string,
+  input: JobApplicationPatchDTO,
 ): Promise<ActionResult> {
-  const account = await requireMembership(groupId);
+  await requireOwner();
 
-  const parsed = UpdateMyApplicationStatusSchema.safeParse(input);
-  if (!parsed.success) {
-    return { ok: false, error: "Invalid status" };
-  }
-
-  await JobApplicationService.upsertMemberStatus(applicationId, account.id, {
-    status: parsed.data.status,
-    appliedAt:
-      parsed.data.appliedAt !== undefined ? toDate(parsed.data.appliedAt) : undefined,
-  });
-
-  revalidatePath(`/groups/${groupId}`);
-
-  return { ok: true, message: "Status updated" };
-}
-
-/** Updates one or more shared fields (company/position/location/jobUrl/salary) — any
- * member can edit, since createdBy is attribution only, not an access filter. */
-export async function updateJobApplicationFields(
-  groupId: string,
-  applicationId: string,
-  input: UpdateJobApplicationFieldsDTO,
-): Promise<ActionResult> {
-  await requireMembership(groupId);
-
-  const parsed = UpdateJobApplicationFieldsSchema.safeParse(input);
+  const parsed = JobApplicationPatchSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid data" };
   }
 
-  const { company, position, location, jobUrl, salary, sourcePlatform } = parsed.data;
-  await JobApplicationService.update(applicationId, {
-    ...(company !== undefined ? { company } : {}),
-    ...(position !== undefined ? { position } : {}),
-    ...(location !== undefined ? { location: location || null } : {}),
-    ...(jobUrl !== undefined ? { jobUrl: jobUrl || null } : {}),
-    ...(salary !== undefined ? { salary: salary || null } : {}),
-    ...(sourcePlatform !== undefined ? { sourcePlatform: sourcePlatform || null } : {}),
-  });
+  try {
+    await JobApplicationService.update(id, toApplicationPatch(parsed.data));
+  } catch (error) {
+    if (isUniqueViolation(error, "externalId")) return DUPLICATE_ID;
+    throw error;
+  }
 
-  revalidatePath(`/groups/${groupId}`);
+  revalidatePath("/");
 
   return { ok: true, message: "Application updated" };
 }
 
-export async function deleteJobApplication(
-  groupId: string,
-  applicationId: string,
-): Promise<ActionResult> {
-  await requireMembership(groupId);
+export async function deleteJobApplication(id: string): Promise<ActionResult> {
+  await requireOwner();
 
-  await JobApplicationService.delete(applicationId);
+  const deleted = await JobApplicationService.delete(id);
+  const keys = deleted.attachments.map((a) => a.key);
+  if (keys.length) await utapi.deleteFiles(keys).catch(() => {});
 
-  revalidatePath(`/groups/${groupId}`);
+  revalidatePath("/");
 
   return { ok: true, message: "Application deleted" };
 }
 
 /** Called after the client-side UploadThing upload finishes — just records the result. */
 export async function attachApplicationFile(
-  groupId: string,
   applicationId: string,
   file: { url: string; key: string; name: string },
 ): Promise<ActionResult> {
-  await requireMembership(groupId);
+  await requireOwner();
 
-  await JobApplicationService.addAttachment(applicationId, file);
+  const parsed = ApplicationAttachmentSchema.safeParse(file);
+  if (!parsed.success) return { ok: false, error: "Invalid file" };
 
-  revalidatePath(`/groups/${groupId}`);
+  await JobApplicationService.addAttachment(applicationId, parsed.data);
+
+  revalidatePath("/");
 
   return { ok: true, message: "Attachment added" };
 }
 
-export async function deleteApplicationAttachment(
-  groupId: string,
-  attachmentId: string,
-): Promise<ActionResult> {
-  await requireMembership(groupId);
+export async function deleteApplicationAttachment(attachmentId: string): Promise<ActionResult> {
+  await requireOwner();
 
   const attachment = await JobApplicationService.getAttachment(attachmentId);
   if (attachment) {
@@ -259,7 +181,7 @@ export async function deleteApplicationAttachment(
     await JobApplicationService.deleteAttachment(attachmentId);
   }
 
-  revalidatePath(`/groups/${groupId}`);
+  revalidatePath("/");
 
   return { ok: true, message: "Attachment removed" };
 }

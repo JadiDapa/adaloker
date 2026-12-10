@@ -12,6 +12,10 @@ export default clerkMiddleware(async (auth, req) => {
     return NextResponse.next();
   }
 
+  // Route API menegakkan auth sendiri (callback UploadThing datang tanpa session);
+  // proxy hanya perlu jalan di sini supaya `auth()` tersedia.
+  if (req.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
+
   if (!userId) {
     const signInUrl = new URL("/sign-in", req.url);
     signInUrl.searchParams.set("callbackUrl", req.nextUrl.pathname);
@@ -25,5 +29,6 @@ export const config = {
   matcher: [
     // Everything except Next internals, static files (incl. PWA manifest), and API routes.
     "/((?!api|_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|webmanifest)).*)",
+    "/api/uploadthing(.*)",
   ],
 };

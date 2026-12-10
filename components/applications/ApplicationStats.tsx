@@ -14,7 +14,7 @@ import { ApplicationStatusValues } from "@/servers/validators/job-application.va
 import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { statusLabel, STATUS_COLOR_VAR, STATUS_DESCRIPTION } from "./StatusBadge";
-import { getMyStatus } from "./use-application-filters";
+import { isAppliedStatus } from "@/lib/job-labels";
 import type { ApplicationStatus } from "@/generated/prisma";
 import type { Application } from "./types";
 
@@ -36,16 +36,14 @@ const chartConfig = Object.fromEntries(
 ) satisfies ChartConfig;
 
 /**
- * Your own progress across the board. Desktop: 4 stat cards + a pie card.
+ * Your progress across the board. Desktop: 4 stat cards + a pie card.
  * Mobile: a swipeable row of compact tiles (tapping one filters the list) and
  * the pie tucked into a collapsible "Status breakdown".
  */
 export function ApplicationStats({
-  viewerAccountId,
   applications,
   onSelect,
 }: {
-  viewerAccountId: string;
   applications: Application[];
   /** Tapping a mobile tile applies the matching filter. */
   onSelect?: (target: StatTarget) => void;
@@ -58,12 +56,12 @@ export function ApplicationStats({
   const total = applications.length;
   if (total === 0) return null;
 
-  const myStatuses = applications.map((app) => getMyStatus(app, viewerAccountId));
+  const statuses = applications.map((app) => app.status);
 
   const counts = Object.fromEntries(
     ApplicationStatusValues.map((status) => [
       status,
-      myStatuses.filter((s) => s === status).length,
+      statuses.filter((s) => s === status).length,
     ]),
   ) as Record<ApplicationStatus, number>;
 
@@ -82,9 +80,9 @@ export function ApplicationStats({
       target: "all",
     },
     {
-      label: "Applied",
-      value: total - counts.WISHLIST,
-      description: "Moved past wishlist",
+      label: "Dilamar",
+      value: statuses.filter(isAppliedStatus).length,
+      description: "Applications sent",
       icon: Send,
       target: "applied",
     },

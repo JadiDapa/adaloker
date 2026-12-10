@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { UTFile } from "uploadthing/server";
-import { requireAccount } from "@/lib/clerk-session";
+import { requireOwner } from "@/lib/clerk-session";
 import { ApplicationLetterService } from "@/servers/services/application-letter.service";
 import { renderLetterTemplate } from "@/lib/application-letter-template";
 import { renderApplicationLetterPdf } from "@/lib/pdf/application-letter-pdf";
@@ -15,25 +15,25 @@ import {
 import type { ActionResult } from "./job-application.action";
 
 export async function saveLetterTemplate(template: string): Promise<ActionResult> {
-  const account = await requireAccount();
+  await requireOwner();
 
   const parsed = LetterTemplateSchema.safeParse({ template });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid template" };
   }
 
-  await ApplicationLetterService.saveTemplate(account.id, parsed.data.template);
+  await ApplicationLetterService.saveTemplate(parsed.data.template);
 
   revalidatePath("/profile");
 
   return { ok: true, message: "Letter template saved" };
 }
 
-/** Deletes every expired letter (DB row + PDF file) for the current account. Called
+/** Deletes every expired letter (DB row + PDF file) . Called
  * on every list/generate so stale letters disappear even if the cleanup script (see
  * scripts/cleanup-expired-application-letters.ts) hasn't run yet. */
-async function purgeExpiredLetters(accountId: string) {
-  const expired = await ApplicationLetterService.listExpired(accountId);
+async function purgeExpiredLetters() {
+  const expired = await ApplicationLetterService.listExpired();
   if (expired.length === 0) return;
 
   await Promise.all(expired.map((letter) => utapi.deleteFiles(letter.pdfKey).catch(() => {})));
@@ -41,29 +41,29 @@ async function purgeExpiredLetters(accountId: string) {
 }
 
 export async function listApplicationLetters() {
-  const account = await requireAccount();
+  await requireOwner();
 
-  await purgeExpiredLetters(account.id);
+  await purgeExpiredLetters();
 
-  return ApplicationLetterService.listActive(account.id);
+  return ApplicationLetterService.listActive();
 }
 
 export async function generateApplicationLetter(
   input: GenerateLetterDTO,
 ): Promise<ActionResult> {
-  const account = await requireAccount();
+  await requireOwner();
 
   const parsed = GenerateLetterSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid data" };
   }
 
-  const template = await ApplicationLetterService.getTemplate(account.id);
+  const template = await ApplicationLetterService.getTemplate();
   if (!template) {
     return { ok: false, error: "Save your letter template first" };
   }
 
-  await purgeExpiredLetters(account.id);
+  await purgeExpiredLetters();
 
   const date = new Date(parsed.data.date);
   if (Number.isNaN(date.getTime())) {
@@ -85,7 +85,7 @@ export async function generateApplicationLetter(
     return { ok: false, error: "Could not upload the generated PDF" };
   }
 
-  await ApplicationLetterService.create(account.id, {
+  await ApplicationLetterService.create({
     date,
     companyName: parsed.data.companyName,
     position: parsed.data.position,
@@ -101,9 +101,9 @@ export async function generateApplicationLetter(
 }
 
 export async function deleteApplicationLetter(letterId: string): Promise<ActionResult> {
-  const account = await requireAccount();
+  await requireOwner();
 
-  const letter = await ApplicationLetterService.delete(account.id, letterId);
+  const letter = await ApplicationLetterService.delete(letterId);
   if (!letter) {
     return { ok: false, error: "Letter not found" };
   }

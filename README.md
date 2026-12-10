@@ -20,6 +20,67 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Setup
+
+Single-user job tracker. Clerk is only the login gate: set `OWNER_CLERK_ID` (see
+`.env.example`) to your Clerk user ID, otherwise every request is denied.
+
+> The `*_single_user_tracker` migration **wipes all existing data** (applications, profile,
+> documents, letters) before reshaping the tables.
+
+## Import the spreadsheet
+
+```bash
+npm run import:sheet -- <file.csv>           # dry run: validate + summary, no database
+npm run import:sheet -- <file.csv> --apply   # upsert by "ID Unik" in one transaction
+```
+
+Re-running does not duplicate. Existing rows get fresh posting data but keep their status,
+dates and notes unless you pass `--overwrite-progress`.
+
+## WhatsApp bot
+
+`npm run bot:whatsapp`. It only obeys chats/numbers listed in `WHATSAPP_ALLOWED_JIDS`.
+Send `/help` for the commands.
+
+## MCP server
+
+A stdio MCP server (`mcp-server/`) that lets Claude Code / Claude Desktop (or a scraper)
+read and edit the tracker. Tools: `list_jobs`, `get_job`, `count_by_status`, `add_job`,
+`upsert_job` (dedupe by `externalId`), `update_job`, `update_status`. Jobs are addressed by
+their `#number`. There is no delete, raw SQL, or attachment access, and the write tools
+accept `dry_run`.
+
+It only needs `DATABASE_URL` from the repo's `.env`. Run it by hand with `npm run mcp:jobs`.
+
+### Register it
+
+Clients must start it with `node`, not `npm run` (npm prints to stdout, which breaks the
+protocol). Use absolute paths, including `--tsconfig` so the `@/` imports resolve from any
+directory. Replace `<repo>` with this repo's path.
+
+```bash
+claude mcp add jobs --scope user -- node <repo>/node_modules/tsx/dist/cli.mjs --tsconfig <repo>/tsconfig.json <repo>/mcp-server/index.ts
+```
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "jobs": {
+      "command": "node",
+      "args": [
+        "<repo>/node_modules/tsx/dist/cli.mjs",
+        "--tsconfig",
+        "<repo>/tsconfig.json",
+        "<repo>/mcp-server/index.ts"
+      ]
+    }
+  }
+}
+```
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

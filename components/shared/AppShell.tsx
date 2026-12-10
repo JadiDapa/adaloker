@@ -36,7 +36,7 @@ export function AppShell({
   actions?: React.ReactNode;
   /** Icon buttons on the right of the mobile top bar. */
   mobileActions?: React.ReactNode;
-  /** Replaces the mobile large title (e.g. a tappable group switcher). */
+  /** Replaces the mobile large title (e.g. a loading skeleton). */
   mobileTitle?: React.ReactNode;
   /** Shows a back chevron in the mobile top bar. */
   backHref?: string;
@@ -49,13 +49,13 @@ export function AppShell({
   return (
     <div className="flex min-h-dvh flex-col bg-background lg:px-10 xl:px-20">
       <header className="neu-raised-sm sticky top-0 z-40 my-6 hidden items-center justify-between rounded-full px-6 py-4 lg:flex">
-        <Link href="/groups" className="flex items-center gap-2 font-semibold">
+        <Link href="/" className="flex items-center gap-2 font-semibold">
           <Image src="/images/logo.png" alt="Adaloker" width={32} height={32} />
           Adaloker
         </Link>
         <nav className="flex items-center gap-3">
-          <NavLink href="/groups" icon={<LayoutGrid className="size-4" />}>
-            Groups
+          <NavLink href="/" icon={<LayoutGrid className="size-4" />}>
+            Board
           </NavLink>
           <NavLink href="/profile" icon={<UserRound className="size-4" />}>
             Profile

@@ -3,7 +3,6 @@ import path from "node:path";
 import makeWASocket, {
   useMultiFileAuthState,
   DisconnectReason,
-  isJidGroup,
   isLidUser,
   type WAMessage,
 } from "@whiskeysockets/baileys";
@@ -11,41 +10,44 @@ import { Boom } from "@hapi/boom";
 import pino from "pino";
 import qrcode from "qrcode-terminal";
 import prisma from "@/lib/prisma";
-import { AccountService } from "@/servers/services/account.service";
-import { GroupService } from "@/servers/services/group.service";
 import { JobApplicationService } from "@/servers/services/job-application.service";
 import { parseJobDump } from "@/lib/ai/parse-job-dump";
 import { fetchPageText } from "@/lib/fetch-page-text";
 import { checkGemini } from "@/lib/ai/check-gemini";
 import { ApplicationSource, ApplicationStatus } from "@/generated/prisma";
-import { format } from "date-fns";
+import { formatDate } from "@/lib/dates";
+import { textToHtml } from "@/lib/html-text";
+import { isAppliedStatus, STATUS_LABEL } from "@/lib/job-labels";
+import { extractedToForm, toApplicationData } from "@/servers/validators/job-application.validator";
 
 /** Prefix that triggers an AI-dump add — e.g. "/loker Backend Engineer @ Acme, remote, ...",
  * or "/loker https://..." to scrape a job posting URL (same as the web app's URL tab). */
 const TRIGGER_PREFIX = "/loker";
 /** Shortcut for "/loker <link>": a slash glued straight onto a job URL — "/https://...". */
 const LINK_SHORTCUT_PATTERN = /^\/(https?:\/\/\S+)$/i;
-/** Sent by any member (even unlinked ones) to reveal a group chat's JID for setup. */
+/** Replies with the chat's JID, for adding it to WHATSAPP_ALLOWED_JIDS. */
 const ID_COMMAND = "/id";
 /** Checks whether the shared Gemini key can still generate (quota/credit/key status). */
 const AI_COMMAND = "/ai";
-/** Lists every bot command — works anywhere, even before the group/number is linked. */
+/** Lists every bot command. */
 const HELP_COMMAND = "/help";
-/** Replies with the sender's own job-tracking summary for this group's board. */
+/** Replies with a summary of the board. */
 const ME_COMMAND = "/me";
-/** Lists the group's board newest first — "/list" (default count), "/list 20", "/list all". */
+/** Lists the board newest first — "/list" (default count), "/list 20", "/list all". */
 const LIST_COMMAND = "/list";
 const LIST_DEFAULT_COUNT = 10;
-/** Changes the sender's own status on one loker by its "/list" number — "/set 12 applied". */
+/** Changes the status of one loker by its "/list" number — "/set 12 applied". */
 const SET_COMMAND = "/set";
 
 /** Words accepted by "/set" (lowercased, spaces/dashes/underscores stripped), including
- * the Indonesian ones the group actually types. */
+ * the Indonesian ones. */
 const STATUS_ALIASES: Record<string, ApplicationStatus> = {
   wishlist: ApplicationStatus.WISHLIST,
+  baru: ApplicationStatus.WISHLIST,
   apply: ApplicationStatus.APPLIED,
   applied: ApplicationStatus.APPLIED,
   lamar: ApplicationStatus.APPLIED,
+  dilamar: ApplicationStatus.APPLIED,
   oa: ApplicationStatus.OA,
   interview: ApplicationStatus.INTERVIEW,
   wawancara: ApplicationStatus.INTERVIEW,
@@ -60,27 +62,47 @@ const STATUS_ALIASES: Record<string, ApplicationStatus> = {
   withdraw: ApplicationStatus.WITHDRAWN,
   notinterested: ApplicationStatus.NOT_INTERESTED,
   skip: ApplicationStatus.NOT_INTERESTED,
+  expired: ApplicationStatus.EXPIRED,
 };
 /** A dump that's nothing but a single http(s) link is scraped instead of parsed as-is. */
 const LONE_URL_PATTERN = /^https?:\/\/\S+$/i;
 
+const STATUS_HELP =
+  "baru, dilamar/applied, oa, interview/wawancara, offer, rejected/ditolak, ghosted, withdrawn, notinterested, expired";
+
+/** "6281234567890:12@s.whatsapp.net" -> "6281234567890@s.whatsapp.net". */
+function bareJid(jid: string) {
+  return jid.replace(/:\d+(?=@)/, "").toLowerCase();
+}
+
+/** WHATSAPP_ALLOWED_JIDS: JID (grup/pribadi) atau nomor telepon, dipisah koma.
+ * Kosong = tidak ada yang diterima. JID grup berarti semua anggotanya diterima. */
+const ALLOWED = new Set(
+  (process.env.WHATSAPP_ALLOWED_JIDS ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => (entry.includes("@") ? bareJid(entry) : entry.replace(/\D/g, ""))),
+);
+
+function isAllowed(chatJid: string, senderPhoneJid: string | undefined) {
+  if (ALLOWED.has(bareJid(chatJid))) return true;
+  if (!senderPhoneJid) return false;
+  const jid = bareJid(senderPhoneJid);
+  return ALLOWED.has(jid) || ALLOWED.has(jid.split("@")[0]);
+}
+
 const AUTH_DIR = path.join(__dirname, "auth");
 const logger = pino({ level: process.env.WHATSAPP_LOG_LEVEL || "warn" });
 
-/** Some groups address participants by an opaque `@lid` instead of their phone
- * number — when that's the case, Baileys puts the real phone-number JID in
- * `participantPn` instead. See Baileys' LID/PN addressing-mode docs. */
+/** Some chats address people by an opaque `@lid` instead of their phone number —
+ * when that's the case, Baileys puts the real phone-number JID in `participantPn`
+ * (groups) / `senderPn` (direct chats). */
 function resolveSenderPhoneJid(msg: WAMessage): string | undefined {
   const participant = msg.key.participant ?? msg.key.remoteJid;
   if (!participant) return undefined;
-  if (isLidUser(participant)) return msg.key.participantPn;
+  if (isLidUser(participant)) return msg.key.participantPn ?? msg.key.senderPn;
   return participant;
-}
-
-/** "6281234567890@s.whatsapp.net" (or with a ":device" suffix) -> "+6281234567890". */
-function jidToE164(jid: string): string {
-  const user = jid.split("@")[0].split(":")[0];
-  return `+${user}`;
 }
 
 function extractText(msg: WAMessage): string | undefined {
@@ -96,6 +118,10 @@ function extractText(msg: WAMessage): string | undefined {
 }
 
 async function connect() {
+  if (ALLOWED.size === 0) {
+    console.warn("WHATSAPP_ALLOWED_JIDS is empty — every message will be ignored.");
+  }
+
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
 
   const sock = makeWASocket({
@@ -134,7 +160,7 @@ async function connect() {
         // Tell the sender instead of going silent — almost always the DB being
         // unreachable or a pending migration (see the console for the real error).
         const remoteJid = msg.key.remoteJid;
-        if (remoteJid && isJidGroup(remoteJid)) {
+        if (remoteJid && isAllowed(remoteJid, resolveSenderPhoneJid(msg))) {
           await sock
             .sendMessage(
               remoteJid,
@@ -150,10 +176,21 @@ async function connect() {
 
 async function handleMessage(sock: ReturnType<typeof makeWASocket>, msg: WAMessage) {
   const remoteJid = msg.key.remoteJid;
-  if (!remoteJid || !isJidGroup(remoteJid) || msg.key.fromMe) return;
+  if (!remoteJid || msg.key.fromMe) return;
+  // Status broadcasts and channels are never commands.
+  if (remoteJid === "status@broadcast" || remoteJid.endsWith("@newsletter")) return;
 
   const text = extractText(msg)?.trim();
   if (!text) return;
+
+  const senderPhoneJid = resolveSenderPhoneJid(msg);
+  if (!isAllowed(remoteJid, senderPhoneJid)) {
+    // Diam saja ke pengirim; JID dicatat supaya pemilik bisa menyalinnya ke env.
+    if (text.startsWith("/")) {
+      console.warn(`Ignored command from ${senderPhoneJid ?? "?"} in ${remoteJid} (not allowlisted)`);
+    }
+    return;
+  }
 
   const reply = (t: string) => sock.sendMessage(remoteJid, { text: t }, { quoted: msg });
   const lowerText = text.toLowerCase();
@@ -166,12 +203,12 @@ async function handleMessage(sock: ReturnType<typeof makeWASocket>, msg: WAMessa
         `${TRIGGER_PREFIX} <link> — add a loker by scraping the job page`,
         "/<link> — same, shorter, e.g. /https://glints.com/...",
         `${LIST_COMMAND} — newest 10 loker (${LIST_COMMAND} 20, ${LIST_COMMAND} all for more)`,
-        `${LIST_COMMAND} <status> — filter by your status, e.g. ${LIST_COMMAND} wishlist, ${LIST_COMMAND} applied all`,
-        `${SET_COMMAND} <#> <status> — change your status, e.g. ${SET_COMMAND} 12 lamar`,
-        "   statuses: wishlist, applied/lamar, oa, interview/wawancara, offer, rejected/ditolak, ghosted, withdrawn, notinterested",
-        `${ME_COMMAND} — your summary on this board`,
+        `${LIST_COMMAND} <status> — filter by status, e.g. ${LIST_COMMAND} baru, ${LIST_COMMAND} dilamar all`,
+        `${SET_COMMAND} <#> <status> — change the status, e.g. ${SET_COMMAND} 12 lamar`,
+        `   statuses: ${STATUS_HELP}`,
+        `${ME_COMMAND} — board summary`,
         `${AI_COMMAND} — check if the Gemini AI key still works / has quota`,
-        `${ID_COMMAND} — this group's JID (for linking in Group settings)`,
+        `${ID_COMMAND} — this chat's JID (for WHATSAPP_ALLOWED_JIDS)`,
         `${HELP_COMMAND} — this list`,
       ].join("\n"),
     );
@@ -179,7 +216,7 @@ async function handleMessage(sock: ReturnType<typeof makeWASocket>, msg: WAMessa
   }
 
   if (lowerText === ID_COMMAND) {
-    await reply(`Group JID: ${remoteJid}`);
+    await reply(`Chat JID: ${remoteJid}`);
     return;
   }
 
@@ -188,38 +225,14 @@ async function handleMessage(sock: ReturnType<typeof makeWASocket>, msg: WAMessa
   const isListCommand = lowerText === LIST_COMMAND || lowerText.startsWith(`${LIST_COMMAND} `);
   const isSetCommand = lowerText === SET_COMMAND || lowerText.startsWith(`${SET_COMMAND} `);
   const linkShortcutUrl = text.match(LINK_SHORTCUT_PATTERN)?.[1];
-  const isLokerCommand = lowerText.startsWith(TRIGGER_PREFIX) || Boolean(linkShortcutUrl);
+  const isLokerCommand =
+    lowerText === TRIGGER_PREFIX ||
+    lowerText.startsWith(`${TRIGGER_PREFIX} `) ||
+    lowerText.startsWith(`${TRIGGER_PREFIX}\n`) ||
+    Boolean(linkShortcutUrl);
   if (!isAiCommand && !isMeCommand && !isListCommand && !isSetCommand && !isLokerCommand) return;
 
-  const group = await GroupService.findByWhatsappJid(remoteJid);
-  if (!group) {
-    await reply(
-      "This group isn't linked to an Adaloker board yet. Ask the group owner to link it from Group settings (send \"/id\" here to get the JID to paste).",
-    );
-    return;
-  }
-
-  const senderPhoneJid = resolveSenderPhoneJid(msg);
-  if (!senderPhoneJid) {
-    await reply("Couldn't identify your WhatsApp number from this message — try again.");
-    return;
-  }
-
-  const account = await AccountService.findByWhatsappPhone(jidToE164(senderPhoneJid));
-  if (!account) {
-    await reply(
-      "I don't recognize this number. Link it in your Adaloker profile (Profile > WhatsApp bot) with the same number you're messaging from, then try again.",
-    );
-    return;
-  }
-
-  const membership = await GroupService.getMembership(group.id, account.id);
-  if (!membership) {
-    await reply(`You're not a member of the "${group.name}" board on Adaloker.`);
-    return;
-  }
-
-  // Members only (checked above) — each check spends a few tokens on the shared key.
+  // Each check spends a few tokens on the Gemini key.
   if (isAiCommand) {
     const health = await checkGemini();
     await reply(
@@ -232,22 +245,23 @@ async function handleMessage(sock: ReturnType<typeof makeWASocket>, msg: WAMessa
   }
 
   if (isMeCommand) {
-    const overview = await JobApplicationService.getMemberOverview(group.id, account.id);
+    const overview = await JobApplicationService.getOverview();
+    const { latest, nearestInterview } = overview;
 
-    const lines = [
-      `📊 Your job tracking in "${group.name}"`,
-      `Total loker: ${overview.total}`,
-      `Applied: ${overview.applied}`,
-      `Wishlisted: ${overview.wishlisted}`,
-      overview.latest
-        ? `Latest loker: ${overview.latest.position} @ ${overview.latest.company} (${format(overview.latest.createdAt, "MMM d, yyyy")})`
-        : "Latest loker: none yet",
-      overview.nearestInterview
-        ? `Nearest wawancara: ${overview.nearestInterview.application.position} @ ${overview.nearestInterview.application.company} — ${format(overview.nearestInterview.appliedAt!, "MMM d, yyyy")}`
-        : "Nearest wawancara: none scheduled",
-    ];
-
-    await reply(lines.join("\n"));
+    await reply(
+      [
+        "📊 Your job tracking",
+        `Total loker: ${overview.total}`,
+        `Dilamar: ${overview.applied}`,
+        `Baru: ${overview.wishlisted}`,
+        latest
+          ? `Latest loker: ${latest.position} @ ${latest.company} (${formatDate(latest.foundAt)})`
+          : "Latest loker: none yet",
+        nearestInterview
+          ? `Nearest wawancara: ${nearestInterview.position} @ ${nearestInterview.company} — ${formatDate(nearestInterview.appliedAt)}`
+          : "Nearest wawancara: none scheduled",
+      ].join("\n"),
+    );
     return;
   }
 
@@ -262,42 +276,39 @@ async function handleMessage(sock: ReturnType<typeof makeWASocket>, msg: WAMessa
       else if (/^\d+$/.test(arg)) take = Number(arg);
       else statusWords.push(arg);
     }
-    const statusFilter = statusWords.length
+    const status = statusWords.length
       ? STATUS_ALIASES[statusWords.join("").replace(/[-_]/g, "")]
       : undefined;
-    if ((take !== undefined && take < 1) || (statusWords.length && !statusFilter)) {
+    if ((take !== undefined && take < 1) || (statusWords.length && !status)) {
       await reply(
-        `Send "${LIST_COMMAND}", "${LIST_COMMAND} 20", "${LIST_COMMAND} all", or add a status to filter, e.g. "${LIST_COMMAND} applied" / "${LIST_COMMAND} wishlist 20".\nStatuses: wishlist, applied/lamar, oa, interview/wawancara, offer, rejected/ditolak, ghosted, withdrawn, notinterested`,
+        `Send "${LIST_COMMAND}", "${LIST_COMMAND} 20", "${LIST_COMMAND} all", or add a status to filter, e.g. "${LIST_COMMAND} dilamar" / "${LIST_COMMAND} baru 20".\nStatuses: ${STATUS_HELP}`,
       );
       return;
     }
 
-    const { total, applications } = await JobApplicationService.listForMember(
-      group.id,
-      account.id,
-      take,
-      statusFilter,
-    );
+    const [total, applications] = await Promise.all([
+      JobApplicationService.count({ status }),
+      JobApplicationService.list({ status, take }),
+    ]);
     if (total === 0) {
       await reply(
-        statusFilter
-          ? `You have no loker with status ${statusFilter} on "${group.name}".`
-          : `No loker on "${group.name}" yet — add one with "${TRIGGER_PREFIX}".`,
+        status
+          ? `No loker with status ${STATUS_LABEL[status]}.`
+          : `No loker yet — add one with "${TRIGGER_PREFIX}".`,
       );
       return;
     }
-    const filterSuffix = statusFilter ? ` ${statusFilter.toLowerCase()}` : "";
+    const filterSuffix = status ? ` ${STATUS_LABEL[status].toLowerCase()}` : "";
 
-    // Same "applied" convention as /me and the web app — any status other than WISHLIST.
     const lines = applications.flatMap((app) => {
-      const myStatus = app.memberStatuses[0]?.status ?? ApplicationStatus.WISHLIST;
       const title = `#${app.number} ${app.company} - ${app.position}`;
-      if (myStatus !== ApplicationStatus.WISHLIST) return [`${title} ✅ ${myStatus}`];
+      if (isAppliedStatus(app.status)) return [`${title} ✅ ${STATUS_LABEL[app.status]}`];
+      if (app.status !== ApplicationStatus.WISHLIST) return [`${title} — ${STATUS_LABEL[app.status]}`];
       return [title, `   ${app.jobUrl ?? "(no link)"}`];
     });
 
-    const header = `📋 Loker in "${group.name}"${statusFilter ? ` — ${statusFilter}` : ""} (${applications.length} of ${total}, ✅ = applied)
-Change status: "${SET_COMMAND} <#> applied"`;
+    const header = `📋 Loker${status ? ` — ${STATUS_LABEL[status]}` : ""} (${applications.length} of ${total}, ✅ = applied)
+Change status: "${SET_COMMAND} <#> dilamar"`;
     const footer =
       applications.length < total
         ? `\nSend "${LIST_COMMAND} ${Math.min(total, applications.length + LIST_DEFAULT_COUNT)}${filterSuffix}" or "${LIST_COMMAND} all${filterSuffix}" for more.`
@@ -308,8 +319,8 @@ Change status: "${SET_COMMAND} <#> applied"`;
   }
 
   if (isSetCommand) {
-    const usage = `Send "${SET_COMMAND} <#> <status>", e.g. "${SET_COMMAND} 12 applied" (# from "${LIST_COMMAND}").
-Statuses: wishlist, applied/lamar, oa, interview/wawancara, offer, rejected/ditolak, ghosted, withdrawn, notinterested`;
+    const usage = `Send "${SET_COMMAND} <#> <status>", e.g. "${SET_COMMAND} 12 dilamar" (# from "${LIST_COMMAND}").
+Statuses: ${STATUS_HELP}`;
     const [numberArg, ...statusWords] = lowerText.slice(SET_COMMAND.length).trim().split(/\s+/);
     const number = Number(numberArg?.replace(/^#/, ""));
     const status = STATUS_ALIASES[statusWords.join("").replace(/[-_]/g, "")];
@@ -318,21 +329,16 @@ Statuses: wishlist, applied/lamar, oa, interview/wawancara, offer, rejected/dito
       return;
     }
 
-    const application = await JobApplicationService.getByNumberForMember(group.id, number, account.id);
+    const application = await JobApplicationService.getByNumber(number);
     if (!application) {
-      await reply(`There's no loker #${number} on "${group.name}" — check "${LIST_COMMAND}".`);
+      await reply(`There's no loker #${number} — check "${LIST_COMMAND}".`);
       return;
     }
 
-    // Same as the web app's status dropdown (ApplicationDetailSheet): moving off
-    // WISHLIST stamps today as the applied date, unless the member already has one.
-    const hasAppliedAt = Boolean(application.memberStatuses[0]?.appliedAt);
-    await JobApplicationService.upsertMemberStatus(application.id, account.id, {
-      status,
-      ...(status !== ApplicationStatus.WISHLIST && !hasAppliedAt ? { appliedAt: new Date() } : {}),
-    });
+    // The service stamps the applied date and statusUpdatedAt.
+    await JobApplicationService.update(application.id, { status });
 
-    await reply(`#${number} ${application.company} - ${application.position} → ${status} ✅`);
+    await reply(`#${number} ${application.company} - ${application.position} → ${STATUS_LABEL[status]} ✅`);
     return;
   }
 
@@ -370,29 +376,23 @@ Statuses: wishlist, applied/lamar, oa, interview/wawancara, offer, rejected/dito
     return;
   }
 
+  const data = toApplicationData(extractedToForm(extracted));
   const created = await JobApplicationService.create({
-    groupId: group.id,
-    createdById: account.id,
-    company: extracted.company,
-    position: extracted.position,
-    location: extracted.location,
-    jobUrl: extracted.jobUrl ?? (isUrlDump ? dumpText : null),
-    salary: extracted.salary,
-    sourcePlatform: extracted.sourcePlatform,
-    status: extracted.status,
-    appliedAt: extracted.appliedAt ? new Date(extracted.appliedAt) : null,
-    notes: extracted.notes,
+    ...data,
+    jobUrl: data.jobUrl ?? (isUrlDump ? dumpText : null),
+    notes: extracted.notes ? textToHtml(extracted.notes) : null,
     source: isUrlDump ? ApplicationSource.URL_DUMP : ApplicationSource.AI_DUMP,
     rawDumpText: dumpText,
   });
 
   const lines = [
-    `Added to "${group.name}" as #${created.number} ✅`,
-    `${extracted.position} @ ${extracted.company}`,
-    extracted.location ? `Location: ${extracted.location}` : undefined,
-    extracted.salary ? `Salary: ${extracted.salary}` : undefined,
-    extracted.sourcePlatform ? `Source: ${extracted.sourcePlatform}` : undefined,
-    `Status: ${extracted.status}`,
+    `Added as #${created.number} ✅`,
+    `${created.position} @ ${created.company}`,
+    created.location ? `Location: ${created.location}` : undefined,
+    created.salary ? `Salary: ${created.salary}` : undefined,
+    created.deadline ? `Deadline: ${formatDate(created.deadline)}` : undefined,
+    created.sourcePlatform ? `Source: ${created.sourcePlatform}` : undefined,
+    `Status: ${STATUS_LABEL[created.status]}`,
     extracted.notes ? `Notes: ${extracted.notes}` : undefined,
   ].filter(Boolean);
 

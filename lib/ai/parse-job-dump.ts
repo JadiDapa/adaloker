@@ -9,6 +9,10 @@ const ExtractedJobApplicationSchema = z.object({
   location: z.string().nullable(),
   jobUrl: z.string().nullable(),
   salary: z.string().nullable(),
+  category: z.string().nullable(),
+  requirements: z.string().nullable(),
+  deadline: z.string().nullable(),
+  postedAt: z.string().nullable(),
   sourcePlatform: z.string().nullable(),
   status: z.enum(Object.values(ApplicationStatus) as [ApplicationStatus, ...ApplicationStatus[]]),
   appliedAt: z.string().nullable(),
@@ -37,6 +41,26 @@ const RESPONSE_SCHEMA = {
       nullable: true,
       description: "Salary or compensation range, if mentioned.",
     },
+    category: {
+      type: Type.STRING,
+      nullable: true,
+      description: "Field/discipline of the job, short, e.g. \"Electrical/MEP\" or \"AI/Computer Vision\".",
+    },
+    requirements: {
+      type: Type.STRING,
+      nullable: true,
+      description: "Candidate requirements (education, experience, skills) as concise plain text.",
+    },
+    deadline: {
+      type: Type.STRING,
+      nullable: true,
+      description: "Application deadline as an ISO 8601 date (YYYY-MM-DD), only if stated.",
+    },
+    postedAt: {
+      type: Type.STRING,
+      nullable: true,
+      description: "Date the posting was published (YYYY-MM-DD), only if stated.",
+    },
     sourcePlatform: {
       type: Type.STRING,
       nullable: true,
@@ -47,19 +71,19 @@ const RESPONSE_SCHEMA = {
       type: Type.STRING,
       enum: Object.values(ApplicationStatus),
       description:
-        "Best guess at the current stage. Default to APPLIED unless the text clearly indicates otherwise (e.g. an interview invite -> INTERVIEW, an offer letter -> OFFER, a rejection -> REJECTED, a screening assessment -> OA).",
+        "Current stage. Default to WISHLIST (a posting not applied to yet) unless the text clearly indicates otherwise (an application confirmation -> APPLIED, a screening assessment -> OA, an interview invite -> INTERVIEW, an offer letter -> OFFER, a rejection -> REJECTED, a closed posting -> EXPIRED).",
     },
     appliedAt: {
       type: Type.STRING,
       nullable: true,
       description:
-        "Date applied or the date of this email/event, as an ISO 8601 date (YYYY-MM-DD), if mentioned or inferable.",
+        "Date applied or the date of this email/event, as an ISO 8601 date (YYYY-MM-DD). Null for a posting not applied to.",
     },
     notes: {
       type: Type.STRING,
       nullable: true,
       description:
-        "Any other relevant detail worth keeping (recruiter name, next steps, deadlines, etc). Keep it short.",
+        "Any other relevant detail worth keeping (recruiter name, next steps, etc). Keep it short.",
     },
   },
   required: [
@@ -68,6 +92,10 @@ const RESPONSE_SCHEMA = {
     "location",
     "jobUrl",
     "salary",
+    "category",
+    "requirements",
+    "deadline",
+    "postedAt",
     "sourcePlatform",
     "status",
     "appliedAt",
@@ -79,6 +107,10 @@ const RESPONSE_SCHEMA = {
     "location",
     "jobUrl",
     "salary",
+    "category",
+    "requirements",
+    "deadline",
+    "postedAt",
     "sourcePlatform",
     "status",
     "appliedAt",

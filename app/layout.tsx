@@ -23,7 +23,7 @@ const firaCode = Fira_Code({
 
 export const metadata: Metadata = {
   title: "Adaloker",
-  description: "Job application tracker for you and your friends",
+  description: "Personal job application tracker",
   applicationName: "Adaloker",
   appleWebApp: {
     capable: true,

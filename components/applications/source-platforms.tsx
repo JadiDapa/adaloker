@@ -2,10 +2,10 @@
  * typing anything else (a new platform, a referral, etc.) works just as well; this
  * list is just autocomplete, not a fixed set. */
 export const SOURCE_PLATFORM_SUGGESTIONS = [
+  "Jobstreet",
+  "Disnakerja",
   "LinkedIn",
   "Glints",
-  "Disnaker",
-  "JobStreet",
   "Indeed",
   "Kalibrr",
   "Company website",

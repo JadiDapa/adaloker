@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireAccount } from "@/lib/clerk-session";
+import { requireOwner } from "@/lib/clerk-session";
 import { PersonalProfileService } from "@/servers/services/personal-profile.service";
 import { parseProfileDump, mapExtractedProfileToForm } from "@/lib/ai/parse-profile-dump";
 import { utapi } from "@/lib/uploadthing";
@@ -14,14 +14,14 @@ import {
 import type { ActionResult } from "./job-application.action";
 
 export async function saveProfile(input: PersonalProfileFormDTO): Promise<ActionResult> {
-  const account = await requireAccount();
+  await requireOwner();
 
   const parsed = PersonalProfileFormSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid data" };
   }
 
-  await PersonalProfileService.upsert(account.id, parsed.data);
+  await PersonalProfileService.upsert(parsed.data);
 
   revalidatePath("/profile");
 
@@ -32,7 +32,7 @@ export async function saveProfile(input: PersonalProfileFormDTO): Promise<Action
 export async function parseProfileDumpAction(
   text: string,
 ): Promise<ActionResult<PersonalProfileFormDTO>> {
-  await requireAccount();
+  await requireOwner();
 
   const parsed = AiProfileDumpSchema.safeParse({ text });
   if (!parsed.success) {
@@ -51,14 +51,14 @@ export async function saveProfileFromDump(
   input: PersonalProfileFormDTO,
   rawDumpText: string,
 ): Promise<ActionResult> {
-  const account = await requireAccount();
+  await requireOwner();
 
   const parsed = PersonalProfileFormSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid data" };
   }
 
-  await PersonalProfileService.upsert(account.id, { ...parsed.data, rawDumpText });
+  await PersonalProfileService.upsert({ ...parsed.data, rawDumpText });
 
   revalidatePath("/profile");
 
@@ -71,11 +71,11 @@ export async function saveResume(file: {
   key: string;
   name: string;
 }): Promise<ActionResult> {
-  const account = await requireAccount();
+  await requireOwner();
 
-  const existing = await PersonalProfileService.getByAccountId(account.id);
+  const existing = await PersonalProfileService.get();
 
-  await PersonalProfileService.setResume(account.id, {
+  await PersonalProfileService.setResume({
     resumeUrl: file.url,
     resumeName: file.name,
     resumeKey: file.key,
@@ -92,14 +92,14 @@ export async function saveResume(file: {
 }
 
 export async function removeResume(): Promise<ActionResult> {
-  const account = await requireAccount();
+  await requireOwner();
 
-  const existing = await PersonalProfileService.getByAccountId(account.id);
+  const existing = await PersonalProfileService.get();
   if (existing?.resumeKey) {
     await utapi.deleteFiles(existing.resumeKey).catch(() => {});
   }
 
-  await PersonalProfileService.clearResume(account.id);
+  await PersonalProfileService.clearResume();
 
   revalidatePath("/profile");
 
@@ -114,14 +114,14 @@ export async function addProfileDocument(input: {
   key: string;
   name: string;
 }): Promise<ActionResult> {
-  const account = await requireAccount();
+  await requireOwner();
 
   const parsed = AddProfileDocumentSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid document" };
   }
 
-  await PersonalProfileService.addDocument(account.id, parsed.data);
+  await PersonalProfileService.addDocument(parsed.data);
 
   revalidatePath("/profile");
 
@@ -129,9 +129,9 @@ export async function addProfileDocument(input: {
 }
 
 export async function removeProfileDocument(documentId: string): Promise<ActionResult> {
-  const account = await requireAccount();
+  await requireOwner();
 
-  const removed = await PersonalProfileService.removeDocument(account.id, documentId);
+  const removed = await PersonalProfileService.removeDocument(documentId);
   if (!removed) {
     return { ok: false, error: "Document not found" };
   }

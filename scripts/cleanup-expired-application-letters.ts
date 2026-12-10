@@ -1,8 +1,8 @@
 /**
  * Standalone maintenance script -- deletes every ApplicationLetter (DB row + its
- * UploadThing PDF) whose 7-day retention window has passed, across all accounts.
+ * UploadThing PDF) whose 7-day retention window has passed.
  *
- * The app also purges a user's own expired letters lazily whenever they list/generate
+ * The app also purges expired letters lazily whenever you list/generate
  * one (see app/action/application-letter.action.ts), but that only fires on a visit.
  * Schedule this script (cron/Task Scheduler) to run daily so letters nobody revisits
  * still get cleaned up:
@@ -14,7 +14,7 @@ import { ApplicationLetterService } from "@/servers/services/application-letter.
 import { utapi } from "@/lib/uploadthing";
 
 async function main() {
-  const expired = await ApplicationLetterService.listAllExpired();
+  const expired = await ApplicationLetterService.listExpired();
   if (expired.length === 0) {
     console.log("No expired application letters to clean up.");
     return;

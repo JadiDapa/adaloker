@@ -1,6 +1,5 @@
 "use client";
 
-import { format } from "date-fns";
 import { CalendarDays, Check } from "lucide-react";
 import {
   Drawer,
@@ -12,12 +11,12 @@ import {
 import { MOBILE_SHEET_CLASS } from "@/components/shared/ResponsiveDialog";
 import { ApplicationStatusValues } from "@/servers/validators/job-application.validator";
 import { cn } from "@/lib/utils";
+import { toDateKey } from "@/lib/dates";
 import { STATUS_COLOR_VAR, STATUS_DESCRIPTION, statusLabel } from "./StatusBadge";
 import { useBoard } from "./board-context";
-import { getMyAppliedAt, getMyStatus } from "./use-application-filters";
 import type { Application } from "./types";
 
-/** iOS-style action sheet for picking your own status (+ its date) on mobile —
+/** iOS-style action sheet for picking a status (+ applied date) on mobile —
  * replaces the desktop table's Select + date Popover. */
 export function StatusActionSheet({
   application,
@@ -28,15 +27,15 @@ export function StatusActionSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { viewer, actions } = useBoard();
-  const myStatus = application ? getMyStatus(application, viewer.id) : "WISHLIST";
-  const myAppliedAt = application ? getMyAppliedAt(application, viewer.id) : null;
+  const { actions } = useBoard();
+  const current = application?.status ?? "WISHLIST";
+  const appliedAt = application?.appliedAt ?? null;
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent className={cn(MOBILE_SHEET_CLASS, "data-[vaul-drawer-direction=bottom]:max-h-[90dvh]")}>
         <DrawerHeader className="px-5 pt-3 pb-1 text-left md:text-left">
-          <DrawerTitle className="text-lg font-semibold">Your status</DrawerTitle>
+          <DrawerTitle className="text-lg font-semibold">Status</DrawerTitle>
           <DrawerDescription className="truncate">
             {application ? `${application.company} · ${application.position}` : ""}
           </DrawerDescription>
@@ -45,7 +44,7 @@ export function StatusActionSheet({
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
           <ul role="listbox" aria-label="Status" className="space-y-0.5">
             {ApplicationStatusValues.map((status) => {
-              const selected = status === myStatus;
+              const selected = status === current;
               return (
                 <li key={status}>
                   <button
@@ -82,12 +81,12 @@ export function StatusActionSheet({
           {application && (
             <label className="neu-raised-sm mx-1 mt-4 flex min-h-13 items-center gap-3 rounded-2xl px-4 py-2">
               <CalendarDays className="text-muted-foreground size-5 shrink-0" />
-              <span className="flex-1 text-sm font-medium">{statusLabel(myStatus)} date</span>
+              <span className="flex-1 text-sm font-medium">Tanggal dilamar</span>
               <input
-                key={`${application.id}-${myAppliedAt?.toString() ?? ""}`}
+                key={`${application.id}-${appliedAt?.toString() ?? ""}`}
                 type="date"
-                defaultValue={myAppliedAt ? format(myAppliedAt, "yyyy-MM-dd") : ""}
-                onChange={(e) => actions.setAppliedAt(application, e.target.value)}
+                defaultValue={appliedAt ? toDateKey(appliedAt) : ""}
+                onChange={(e) => actions.save(application, { appliedAt: e.target.value })}
                 className="text-primary bg-transparent text-right text-base outline-none"
               />
             </label>

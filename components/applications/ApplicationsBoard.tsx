@@ -9,7 +9,7 @@ import { MobileBoardToolbar } from "./MobileBoardToolbar";
 import { BoardFilterSheet } from "./BoardFilterSheet";
 import { StatusActionSheet } from "./StatusActionSheet";
 import { ApplicationDetailSheet } from "./ApplicationDetailSheet";
-import { BoardContext, useBoardState, type Viewer } from "./board-context";
+import { BoardContext, useBoardState } from "./board-context";
 import { useApplicationFilters } from "./use-application-filters";
 import type { Application } from "./types";
 
@@ -28,21 +28,17 @@ function useSheetTarget() {
 }
 
 /**
- * The shared board. Owns optimistic data, filters and which sheet is open,
+ * The job board. Owns optimistic data, filters and which sheet is open,
  * and renders both views: the table on desktop (`lg+`) and the compact list +
  * bottom sheets below that. Both views read the same filtered rows.
  */
 export function ApplicationsBoard({
-  groupId,
-  viewer,
   applications: serverApplications,
 }: {
-  groupId: string;
-  viewer: Viewer;
   applications: Application[];
 }) {
-  const { applications, actions } = useBoardState(groupId, viewer, serverApplications);
-  const filters = useApplicationFilters(applications, viewer.id);
+  const { applications, actions } = useBoardState(serverApplications);
+  const filters = useApplicationFilters(applications);
 
   const detail = useSheetTarget();
   const status = useSheetTarget();
@@ -52,7 +48,7 @@ export function ApplicationsBoard({
   const detailApp = applications.find((a) => a.id === detail.shownId) ?? null;
   const statusApp = applications.find((a) => a.id === status.shownId) ?? null;
 
-  // A row deleted while its sheet is open (here or by another member) closes the sheet.
+  // A row deleted while its sheet is open closes the sheet.
   const detailGone = detail.openId !== null && detailApp === null;
   const closeDetail = detail.close;
   useEffect(() => {
@@ -61,27 +57,24 @@ export function ApplicationsBoard({
 
   const context = useMemo(
     () => ({
-      groupId,
-      viewer,
       actions,
       openDetail: detail.open,
       openStatus: status.open,
       swipeOpenId,
       setSwipeOpenId,
     }),
-    [groupId, viewer, actions, detail.open, status.open, swipeOpenId],
+    [actions, detail.open, status.open, swipeOpenId],
   );
 
   const handleStatSelect = (target: StatTarget) => {
     filters.reset();
-    if (target === "applied") filters.setAppliedFilter("APPLIED");
+    if (target === "applied") filters.setAppliedOnly(true);
     if (target === "offer") filters.setStatusFilter("OFFER");
   };
 
   return (
     <BoardContext.Provider value={context}>
       <ApplicationStats
-        viewerAccountId={viewer.id}
         applications={applications}
         onSelect={handleStatSelect}
       />
@@ -98,7 +91,6 @@ export function ApplicationsBoard({
       </PullToRefresh>
 
       <ApplicationsTable
-        groupId={groupId}
         filters={filters}
         hasApplications={applications.length > 0}
       />

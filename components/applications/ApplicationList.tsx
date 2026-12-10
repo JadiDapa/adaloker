@@ -52,7 +52,7 @@ export function ApplicationList({
       <EmptyState
         icon={Briefcase}
         title="No loker yet"
-        body="Add the first job posting for your group — paste a link, dump some text, or fill it in by hand."
+        body="Add your first job posting — paste a link, dump some text, or fill it in by hand."
       />
     );
   }
@@ -73,7 +73,7 @@ export function ApplicationList({
   }
 
   const buckets: (AgeBucket | null)[] = applications.map((app) =>
-    grouped ? ageBucket(app.createdAt) : null,
+    grouped ? ageBucket(app.foundAt) : null,
   );
 
   return (

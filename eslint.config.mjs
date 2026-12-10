@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Prisma client is generated code, not ours to lint.
     "generated/**",
+    // Untracked copy of another project, kept only as a reference.
+    "refference/**",
     // Vendored skill docs/templates (from `npx skills add`), not app code.
     ".agents/**",
     // Standalone Node script (not React) — the react-hooks rule misfires on

@@ -7,11 +7,6 @@ datasource db {
   provider = "postgresql"
 }
 
-enum GroupRole {
-  OWNER
-  MEMBER
-}
-
 enum ApplicationStatus {
   WISHLIST
   APPLIED
@@ -21,15 +16,29 @@ enum ApplicationStatus {
   REJECTED
   GHOSTED
   WITHDRAWN
-  /// The member decided not to pursue this loker — distinct from REJECTED (employer
-  /// said no) and WITHDRAWN (pulled out after applying).
+  /// Decided not to pursue this loker — distinct from REJECTED (employer said no)
+  /// and WITHDRAWN (pulled out after applying).
   NOT_INTERESTED
+  /// Lowongan sudah ditutup / lewat deadline sebelum sempat dilamar.
+  EXPIRED
 }
 
 enum ApplicationSource {
   MANUAL
   AI_DUMP
   URL_DUMP
+  /// Dikumpulkan otomatis oleh scraper/agent (termasuk import spreadsheet).
+  SCRAPER
+}
+
+/// Seberapa cocok lowongan dengan profil ("Kecocokan" di spreadsheet).
+enum FitLevel {
+  /// "Paling cocok"
+  BEST
+  /// "Cocok sebagian"
+  PARTIAL
+  /// Kurang cocok
+  WEAK
 }
 
 enum ProficiencyLevel {
@@ -40,136 +49,62 @@ enum ProficiencyLevel {
   NATIVE
 }
 
-/// Identitas yang disinkronkan dari Clerk lewat webhook (`user.created` dkk).
-/// `clerkId` adalah sumber kebenaran untuk siapa user-nya; baris ini hanya
-/// salinan lokal supaya bisa dijadikan relasi FK oleh Prisma.
-model Account {
-  id        String   @id @default(cuid())
-  clerkId   String   @unique
-  name      String
-  email     String?  @unique
-  imageUrl  String?
-  /// Nomor WA (format E.164, mis. "+6281234567890"), diisi sendiri oleh user di
-  /// halaman profil. Dipakai bot WhatsApp (lihat whatsapp-bot/) untuk mencocokkan
-  /// pengirim pesan grup dengan Account ini -- lihat AccountService.findByWhatsappPhone.
-  whatsappPhone String?  @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  memberships         GroupMember[]
-  applications        JobApplication[]
-  applicationStatuses ApplicationMemberStatus[]
-  profile             PersonalProfile?
-
-  @@index([email])
-}
-
-/// Sebuah "server"/grup tempat teman-teman berkumpul untuk berbagi papan
-/// lamaran kerja. Semua anggota melihat semua lamaran dalam grup yang sama
-/// (shared board), bukan cuma milik mereka sendiri.
-model Group {
-  id         String   @id @default(cuid())
-  name       String
-  /// Kode undangan pendek (mis. "K3F9QX2A") — dipakai teman untuk join lewat
-  /// /join/[code]. Bisa di-regenerate oleh owner supaya kode lama tidak valid lagi.
-  inviteCode String   @unique
-  /// JID grup WhatsApp (mis. "1203xxxxxxxx@g.us") yang di-link ke grup ini lewat
-  /// halaman settings -- lihat whatsapp-bot/. Pesan "/loker ..." dari grup WA ini
-  /// akan ditambahkan sebagai JobApplication di grup ini.
-  whatsappGroupJid String?  @unique
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-
-  members      GroupMember[]
-  applications JobApplication[]
-}
-
-/// Relasi many-to-many Account <-> Group, dengan role per membership.
-/// Role pertama yang membuat grup otomatis jadi OWNER (lihat GroupService.create).
-model GroupMember {
-  id        String    @id @default(cuid())
-  group     Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  groupId   String
-  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  accountId String
-  role      GroupRole @default(MEMBER)
-
-  joinedAt DateTime @default(now())
-
-  @@unique([groupId, accountId])
-  @@index([accountId])
-}
-
-/// Satu lamaran kerja di dalam sebuah grup. Bisa diisi manual lewat form, atau
-/// lewat AI dump (tempel teks bebas -> Claude mengekstrak field-fieldnya, lihat
-/// lib/ai/parse-job-dump.ts) -- `source` dan `rawDumpText` menyimpan jejaknya.
+/// Satu lowongan di tracker (single-user). Bisa diisi manual, lewat AI dump (tempel
+/// teks bebas, lihat lib/ai/parse-job-dump.ts), atau oleh scraper / import
+/// spreadsheet -- `source` dan `rawDumpText` menyimpan jejaknya.
 model JobApplication {
-  id      String @id @default(cuid())
-  group   Group  @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  groupId String
-  /// Nomor urut permanen per grup (#1, #2, ...) -- dipakai bot WhatsApp ("/list",
-  /// "/set <nomor> <status>") karena `id` (cuid) terlalu panjang untuk diketik.
-  /// Diisi max+1 oleh JobApplicationService.create, tidak pernah berubah/dipakai ulang.
-  number  Int
+  id         String  @id @default(cuid())
+  /// Nomor urut permanen (#1, #2, ...) -- dipakai bot WhatsApp & MCP karena `id`
+  /// (cuid) terlalu panjang untuk diketik. Diisi max+1, tidak pernah berubah.
+  number     Int     @unique
+  /// "ID Unik" dari sumbernya (mis. "JS-96322038"); kunci upsert untuk dedupe
+  /// import/scraper. Kosong untuk entri manual.
+  externalId String? @unique
 
-  /// Siapa yang menambahkan entri ini -- dipakai atribusi di shared board,
-  /// bukan untuk membatasi visibility (semua anggota grup bisa lihat/edit).
-  createdBy   Account @relation(fields: [createdById], references: [id])
-  createdById String
-
-  company  String
-  position String
-  location String?
-  jobUrl   String?
-  salary   String?
-  /// Platform tempat loker ini ditemukan/dilamar (mis. "LinkedIn", "Glints",
-  /// "Disnaker", "JobStreet") -- free text, bukan enum, supaya user bisa menambah
-  /// platform baru kapan saja tanpa perlu migration. Beda dari `source` di bawah,
-  /// yang berarti "lewat cara apa entri ini dibuat di app" (manual/AI dump/URL).
+  /// "Tanggal Ditemukan"
+  foundAt        DateTime  @default(now())
+  /// "Tanggal Posting"
+  postedAt       DateTime?
+  /// "Sumber" -- platform tempat loker ditemukan, free text (bukan enum) supaya
+  /// platform baru tidak butuh migration. Beda dari `source` di bawah.
   sourcePlatform String?
+
+  position     String
+  company      String
+  location     String?
+  /// "Kategori Bidang", free text (mis. "Electrical/MEP").
+  category     String?
+  /// "Kecocokan"
+  fit          FitLevel?
+  /// "Persyaratan", teks biasa.
+  requirements String?
+  deadline     DateTime?
+  salary       String?
+  jobUrl       String?
+
+  status          ApplicationStatus @default(WISHLIST)
+  appliedAt       DateTime?
+  /// Di-set ulang oleh service setiap kali `status` berubah.
+  statusUpdatedAt DateTime          @default(now())
 
   /// Catatan bebas, disimpan sebagai HTML dari rich text editor (Tiptap).
   notes String?
 
+  /// Lewat cara apa entri ini dibuat.
   source      ApplicationSource @default(MANUAL)
   /// Teks asli yang ditempel ke AI dump, disimpan untuk referensi/debug ekstraksi.
   rawDumpText String?
 
-  attachments    JobApplicationAttachment[]
-  /// Status/tanggal apply tiap anggota grup terhadap lowongan ini -- lihat
-  /// ApplicationMemberStatus. Tiap member punya progress sendiri-sendiri.
-  memberStatuses ApplicationMemberStatus[]
+  attachments JobApplicationAttachment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([groupId, number])
-  @@index([groupId, createdAt])
-  @@index([createdById])
-}
-
-/// Progress satu anggota grup terhadap satu lowongan (JobApplication) --
-/// lowongan itu shared/ditambahkan oleh siapa saja, tapi status "sudah
-/// apply/interview/offer/dst" dan tanggalnya per-orang, bukan satu nilai
-/// bersama. Baris di sini dibuat lazily lewat upsert saat member pertama kali
-/// mengubah status mereka sendiri untuk suatu lowongan; belum punya baris =
-/// default WISHLIST di level aplikasi (lihat JobApplicationService).
-model ApplicationMemberStatus {
-  id            String         @id @default(cuid())
-  application   JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  applicationId String
-  account       Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  accountId     String
-
-  status    ApplicationStatus @default(WISHLIST)
-  appliedAt DateTime?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([applicationId, accountId])
-  @@index([applicationId])
-  @@index([accountId])
+  @@index([status])
+  @@index([fit])
+  @@index([category])
+  @@index([deadline])
+  @@index([foundAt])
 }
 
 /// File yang dilampirkan ke satu lamaran (offer letter, screenshot, dst),
@@ -187,9 +122,8 @@ model JobApplicationAttachment {
   @@index([applicationId])
 }
 
-/// "Personal Data Hold" -- profil pribadi tiap akun (CV terstruktur), diisi
-/// manual atau lewat AI dump (tempel teks CV/textarea -> Claude mengekstrak).
-/// Beda dari JobApplication: profil ini privat per akun, bukan shared per grup.
+/// "Personal Data Hold" -- profil pribadi pemilik (CV terstruktur), diisi manual
+/// atau lewat AI dump. Singleton: selalu satu baris dengan id "singleton".
 ///
 /// Setiap section (personalData, contactInfo, dst) adalah daftar field/entry
 /// bentuk bebas yang bisa ditambah/dihapus sendiri oleh user -- tidak ada set
@@ -198,14 +132,12 @@ model JobApplicationAttachment {
 /// Lihat servers/validators/personal-profile.validator.ts untuk shape tiap section
 /// dan lib/profile-defaults.ts untuk default field/label yang di-seed ke profil baru.
 model PersonalProfile {
-  id        String  @id @default(cuid())
-  account   Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  accountId String  @unique
+  id String @id @default("singleton")
 
   /// Array KeyValueField ({id,label,value}) -- mis. Fullname, Date of birth, Gender, dst.
-  personalData Json?
+  personalData   Json?
   /// Array KeyValueField -- mis. Phone number, Email, Address, LinkedIn, dst.
-  contactInfo  Json?
+  contactInfo    Json?
   /// Array Entry ({id, fields: KeyValueField[]}) -- satu entry per jenjang pendidikan.
   educations     Json?
   /// Array Entry -- satu entry per pengalaman kerja.
@@ -214,10 +146,10 @@ model PersonalProfile {
   organizations  Json?
   /// Array SkillCategory ({id,category,skills:string[]}) -- tiap category (mis. "Soft
   /// Skill", "Hard Skill") menampung beberapa tag skill bebas, tanpa proficiency.
-  skills    Json?
+  skills         Json?
   /// Array LanguageItem ({id,label,proficiency}) -- bahasa yang dikuasai, ditampilkan
   /// sebagai pill dengan level.
-  languages Json?
+  languages      Json?
 
   /// Dokumen bebas yang diunggah user (KTP, ijazah, transkrip, foto, dst) -- lihat
   /// ProfileDocument, label-nya teks bebas, tidak dibatasi field tetap.

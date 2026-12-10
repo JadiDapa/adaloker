@@ -5,7 +5,7 @@ import { STICKY_UNDER_TOP_BAR } from "@/components/shared/layout-classes";
 import { ApplicationStatusValues } from "@/servers/validators/job-application.validator";
 import { cn } from "@/lib/utils";
 import { STATUS_COLOR_VAR, statusLabel } from "./StatusBadge";
-import { STATUS_FILTER_ALL, type ApplicationFilters, type StatusFilter } from "./use-application-filters";
+import { ALL, type ApplicationFilters, type StatusFilter } from "./use-application-filters";
 
 function StatusChip({
   selected,
@@ -49,7 +49,7 @@ export function MobileBoardToolbar({
   onOpenFilters: () => void;
 }) {
   const select = (value: StatusFilter) =>
-    filters.setStatusFilter(filters.statusFilter === value ? STATUS_FILTER_ALL : value);
+    filters.setStatusFilter(filters.statusFilter === value ? ALL : value);
 
   // Statuses nobody on screen has are hidden, except the one currently selected.
   const statuses = ApplicationStatusValues.filter(
@@ -102,8 +102,8 @@ export function MobileBoardToolbar({
 
       <div className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 py-1 md:-mx-6 md:scroll-px-6 md:px-6">
         <StatusChip
-          selected={filters.statusFilter === STATUS_FILTER_ALL}
-          onClick={() => filters.setStatusFilter(STATUS_FILTER_ALL)}
+          selected={filters.statusFilter === ALL}
+          onClick={() => filters.setStatusFilter(ALL)}
           label="All"
           count={filters.baseCount}
         />

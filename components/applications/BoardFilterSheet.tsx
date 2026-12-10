@@ -11,11 +11,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { MOBILE_SHEET_CLASS } from "@/components/shared/ResponsiveDialog";
 import { SegmentedControl } from "@/components/shared/SegmentedControl";
-import { cn, firstName } from "@/lib/utils";
+import { FIT_LABEL } from "@/lib/job-labels";
+import { cn } from "@/lib/utils";
+import { FitLevelValues } from "@/servers/validators/job-application.validator";
 import {
-  ADDED_BY_FILTER_ALL,
+  ALL,
   SORT_LABELS,
-  type AppliedFilter,
   type ApplicationFilters,
   type SortKey,
 } from "./use-application-filters";
@@ -52,8 +53,33 @@ function Chip({
   );
 }
 
-/** Mobile bottom sheet with the filters that don't fit the chip row: who added
- * it, whether you applied, and sort order. */
+function ChipSection({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <section>
+      <SectionLabel>{label}</SectionLabel>
+      <div className="flex flex-wrap gap-2">
+        {[{ value: ALL as string, label: "Any" }, ...options].map((o) => (
+          <Chip key={o.value} selected={value === o.value} onClick={() => onChange(o.value)}>
+            {o.label}
+          </Chip>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Mobile bottom sheet with the filters that don't fit the chip row (fit,
+ * category, source, deadline) and sort order. */
 export function BoardFilterSheet({
   filters,
   open,
@@ -65,14 +91,17 @@ export function BoardFilterSheet({
 }) {
   const sortOptions: (SortKey | null)[] = [
     null,
+    "deadline",
+    "foundAt",
+    "postedAt",
+    "statusUpdatedAt",
     "company",
     "position",
+    "category",
+    "fit",
     "status",
-    "salary",
-    "appliedUsers",
-    "sourcePlatform",
-    "addedBy",
   ];
+  const asOptions = (values: string[]) => values.map((v) => ({ value: v, label: v }));
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
@@ -83,11 +112,7 @@ export function BoardFilterSheet({
             variant="ghost"
             size="sm"
             className="text-primary"
-            onClick={() => {
-              filters.setAddedByFilter(ADDED_BY_FILTER_ALL);
-              filters.setAppliedFilter("ALL");
-              filters.setSort(null);
-            }}
+            onClick={filters.resetSheet}
             disabled={filters.sheetFilterCount === 0}
           >
             Reset
@@ -95,40 +120,39 @@ export function BoardFilterSheet({
         </DrawerHeader>
 
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 pb-4">
-          <section>
-            <SectionLabel>Applied by me</SectionLabel>
-            <SegmentedControl<AppliedFilter>
-              aria-label="Applied by me"
-              value={filters.appliedFilter}
-              onChange={filters.setAppliedFilter}
-              options={[
-                { value: "ALL", label: "Any" },
-                { value: "APPLIED", label: "Applied" },
-                { value: "NOT_APPLIED", label: "Not yet" },
-              ]}
-            />
+          <section className="flex flex-wrap gap-2">
+            <Chip
+              selected={filters.deadlineSoon}
+              onClick={() => filters.setDeadlineSoon(!filters.deadlineSoon)}
+            >
+              Deadline soon
+            </Chip>
+            <Chip
+              selected={filters.appliedOnly}
+              onClick={() => filters.setAppliedOnly(!filters.appliedOnly)}
+            >
+              Applied only
+            </Chip>
           </section>
 
-          <section>
-            <SectionLabel>Added by</SectionLabel>
-            <div className="flex flex-wrap gap-2">
-              <Chip
-                selected={filters.addedByFilter === ADDED_BY_FILTER_ALL}
-                onClick={() => filters.setAddedByFilter(ADDED_BY_FILTER_ALL)}
-              >
-                Everyone
-              </Chip>
-              {filters.creators.map((c) => (
-                <Chip
-                  key={c.id}
-                  selected={filters.addedByFilter === c.id}
-                  onClick={() => filters.setAddedByFilter(c.id)}
-                >
-                  {firstName(c.name)}
-                </Chip>
-              ))}
-            </div>
-          </section>
+          <ChipSection
+            label="Fit"
+            value={filters.fitFilter}
+            onChange={(v) => filters.setFitFilter(v as typeof filters.fitFilter)}
+            options={FitLevelValues.map((v) => ({ value: v, label: FIT_LABEL[v] }))}
+          />
+          <ChipSection
+            label="Source"
+            value={filters.sourceFilter}
+            onChange={filters.setSourceFilter}
+            options={asOptions(filters.sources)}
+          />
+          <ChipSection
+            label="Category"
+            value={filters.categoryFilter}
+            onChange={filters.setCategoryFilter}
+            options={asOptions(filters.categories)}
+          />
 
           <section>
             <div className="flex items-center justify-between">

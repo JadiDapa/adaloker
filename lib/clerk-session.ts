@@ -1,53 +1,30 @@
-import { cache } from "react";
 import { redirect } from "next/navigation";
-import { auth, clerkClient } from "@clerk/nextjs/server";
-import { AccountService } from "@/servers/services/account.service";
-import type { Account } from "@/generated/prisma";
+import { auth } from "@clerk/nextjs/server";
 
 /**
- * Fetches the Clerk user directly and upserts the local Account row. The
- * webhook (`app/api/webhooks/clerk/route.ts`) is the primary sync path, but
- * it needs a publicly reachable URL — it never fires against plain
- * `localhost` in dev — so without this fallback a brand-new sign-up has no
- * local Account row and `requireAccount()` would loop between `/` and
- * `/sign-in` forever (proxy.ts sees a valid session and bounces away from
- * `/sign-in`, this then finds no Account and bounces back to `/sign-in`).
+ * Clerk hanya jadi pintu login. Karena sign-up Clerk self-serve, akses data
+ * dibatasi ke satu user: `OWNER_CLERK_ID`. Kalau env itu kosong, semua ditolak
+ * (fail closed).
  */
-async function syncAccountFromClerk(clerkId: string) {
-  const client = await clerkClient();
-  const user = await client.users.getUser(clerkId);
+export type OwnerState = "owner" | "signed-out" | "forbidden" | "unconfigured";
 
-  const email = user.emailAddresses[0]?.emailAddress ?? null;
-  const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || email || "";
+export async function getOwnerState(): Promise<{ state: OwnerState; userId: string | null }> {
+  const { userId } = await auth();
+  if (!userId) return { state: "signed-out", userId: null };
 
-  return AccountService.upsertFromClerk({
-    clerkId,
-    name,
-    email,
-    imageUrl: user.imageUrl ?? null,
-  });
+  const ownerId = process.env.OWNER_CLERK_ID?.trim();
+  if (!ownerId) return { state: "unconfigured", userId };
+
+  return { state: userId === ownerId ? "owner" : "forbidden", userId };
 }
 
-/** Data access layer for the current user's local `Account` row. */
-export const getCurrentAccount = cache(async (): Promise<Account | null> => {
-  const { userId } = await auth();
+/** Untuk page & server action: signed-in sebagai pemilik, kalau tidak redirect. */
+export async function requireOwner(): Promise<string> {
+  const { state, userId } = await getOwnerState();
 
-  if (!userId) return null;
+  if (state === "signed-out") redirect("/sign-in");
+  // Bukan ke /sign-in: proxy akan memantulkan user yang sudah login kembali ke "/".
+  if (state !== "owner") redirect("/no-access");
 
-  const account = await AccountService.getByClerkId(userId);
-
-  return account ?? syncAccountFromClerk(userId);
-});
-
-/** Requires a signed-in Clerk session with a synced Account row. */
-export async function requireAccount(): Promise<Account> {
-  const { userId } = await auth();
-
-  if (!userId) redirect("/sign-in");
-
-  const account = await getCurrentAccount();
-
-  if (!account) redirect("/sign-in");
-
-  return account;
+  return userId!;
 }

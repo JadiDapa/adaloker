@@ -3,9 +3,8 @@
 import { useTransition } from "react";
 import { toast } from "sonner";
 import Link from "next/link";
-import { Paperclip, FileText, X } from "lucide-react";
+import { FileText, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { UploadButton } from "@/components/uploadthing";
 import {
   attachApplicationFile,
@@ -13,13 +12,11 @@ import {
 } from "@/app/action/job-application.action";
 import type { Attachment } from "./types";
 
-/** List + uploader, shared between the compact table-cell popover and the full detail sheet. */
+/** Attachment list + uploader in the detail sheet. */
 export function AttachmentsManager({
-  groupId,
   applicationId,
   attachments,
 }: {
-  groupId: string;
   applicationId: string;
   attachments: Attachment[];
 }) {
@@ -27,7 +24,7 @@ export function AttachmentsManager({
 
   const handleDelete = (attachmentId: string) => {
     startTransition(async () => {
-      const result = await deleteApplicationAttachment(groupId, attachmentId);
+      const result = await deleteApplicationAttachment(attachmentId);
       if (!result.ok) toast.error(result.error);
     });
   };
@@ -64,12 +61,12 @@ export function AttachmentsManager({
       )}
       <UploadButton
         endpoint="applicationAttachmentUploader"
-        input={{ groupId, applicationId }}
+        input={{ applicationId }}
         appearance={{ button: "w-full", container: "w-full" }}
         onClientUploadComplete={(res) => {
           startTransition(async () => {
             for (const { serverData } of res) {
-              const result = await attachApplicationFile(groupId, applicationId, serverData);
+              const result = await attachApplicationFile(applicationId, serverData);
               if (!result.ok) toast.error(result.error);
             }
           });
@@ -79,31 +76,5 @@ export function AttachmentsManager({
         }}
       />
     </div>
-  );
-}
-
-export function AttachmentsPopover({
-  groupId,
-  applicationId,
-  attachments,
-}: {
-  groupId: string;
-  applicationId: string;
-  attachments: Attachment[];
-}) {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-8">
-          <Paperclip className="size-4" />
-          {attachments.length > 0 && (
-            <span className="text-muted-foreground text-xs">{attachments.length}</span>
-          )}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-72">
-        <AttachmentsManager groupId={groupId} applicationId={applicationId} attachments={attachments} />
-      </PopoverContent>
-    </Popover>
   );
 }

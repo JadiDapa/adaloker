@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     name: "Adaloker",
     short_name: "Adaloker",
-    description: "Job application tracker for you and your friends",
+    description: "Personal job application tracker",
     start_url: "/",
     scope: "/",
     display: "standalone",

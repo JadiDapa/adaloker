@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { emptyProfileForm } from "@/lib/profile-defaults";
 import type { Prisma } from "@/generated/prisma";
 
 export type PersonalProfileData = {
@@ -12,72 +13,51 @@ export type PersonalProfileData = {
   rawDumpText?: string | null;
 };
 
-const EMPTY_SECTIONS: PersonalProfileData = {
-  personalData: [],
-  contactInfo: [],
-  educations: [],
-  workExperience: [],
-  organizations: [],
-  skills: [],
-  languages: [],
-};
+/** Profil singleton: satu baris saja. */
+const WHERE = { id: "singleton" };
 
 export const PersonalProfileService = {
-  async getByAccountId(accountId: string) {
-    return prisma.personalProfile.findUnique({
-      where: { accountId },
+  /** Dibuat (dengan field default) saat pertama kali diakses. */
+  async get() {
+    return prisma.personalProfile.upsert({
+      where: WHERE,
+      update: {},
+      create: { ...WHERE, ...emptyProfileForm() },
       include: { documents: { orderBy: { createdAt: "asc" } } },
     });
   },
 
-  async upsert(accountId: string, data: PersonalProfileData) {
+  async upsert(data: PersonalProfileData) {
     return prisma.personalProfile.upsert({
-      where: { accountId },
+      where: WHERE,
       update: data,
-      create: { accountId, ...data },
+      create: { ...WHERE, ...data },
     });
   },
 
-  /** Partial upsert for just the resume fields — doesn't require the rest of the profile to exist yet. */
-  async setResume(
-    accountId: string,
-    resume: { resumeUrl: string; resumeName: string; resumeKey: string },
-  ) {
+  async setResume(resume: { resumeUrl: string; resumeName: string; resumeKey: string }) {
     return prisma.personalProfile.upsert({
-      where: { accountId },
+      where: WHERE,
       update: resume,
-      create: { accountId, ...EMPTY_SECTIONS, ...resume },
+      create: { ...WHERE, ...emptyProfileForm(), ...resume },
     });
   },
 
-  async clearResume(accountId: string) {
+  async clearResume() {
     return prisma.personalProfile.update({
-      where: { accountId },
+      where: WHERE,
       data: { resumeUrl: null, resumeName: null, resumeKey: null },
     });
   },
 
-  /** Ensures a profile row exists, then attaches a new document to it. */
-  async addDocument(
-    accountId: string,
-    doc: { label: string; url: string; key: string; name: string },
-  ) {
-    const profile = await prisma.personalProfile.upsert({
-      where: { accountId },
-      update: {},
-      create: { accountId, ...EMPTY_SECTIONS },
-    });
-
+  async addDocument(doc: { label: string; url: string; key: string; name: string }) {
+    const profile = await PersonalProfileService.get();
     return prisma.profileDocument.create({ data: { profileId: profile.id, ...doc } });
   },
 
-  /** Only removes the document if it actually belongs to this account's profile. */
-  async removeDocument(accountId: string, documentId: string) {
-    const doc = await prisma.profileDocument.findUnique({
-      where: { id: documentId },
-      include: { profile: true },
-    });
-    if (!doc || doc.profile.accountId !== accountId) return null;
+  async removeDocument(documentId: string) {
+    const doc = await prisma.profileDocument.findUnique({ where: { id: documentId } });
+    if (!doc) return null;
 
     await prisma.profileDocument.delete({ where: { id: documentId } });
     return doc;

@@ -1,38 +1,17 @@
 "use client";
 
-import { Ban, Check, ChevronDown, ListChecks, MapPin, Trash2, Wallet } from "lucide-react";
+import { Ban, CalendarClock, Check, ChevronDown, ListChecks, MapPin, Trash2, Wallet } from "lucide-react";
 import { Monogram } from "@/components/shared/Monogram";
 import { useSwipeAction } from "@/hooks/use-swipe-action";
 import { shortAgo } from "@/lib/relative-time";
-import { cn, firstName } from "@/lib/utils";
-import { StatusBadge, statusLabel } from "./StatusBadge";
+import { deadlineState, formatDate } from "@/lib/dates";
+import { cn } from "@/lib/utils";
+import { FitBadge, StatusBadge, statusLabel } from "./StatusBadge";
 import { QUICK_ADVANCE, useBoard } from "./board-context";
-import { getMyStatus } from "./use-application-filters";
 import type { Application } from "./types";
 
 /** Width of the two trailing swipe actions (Not interested + Delete). */
 const REVEAL_WIDTH = 168;
-const MAX_AVATARS = 3;
-
-function MemberAvatar({ name, imageUrl }: { name: string; imageUrl: string | null }) {
-  return imageUrl ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={imageUrl}
-      alt={name}
-      title={name}
-      className="ring-background size-6 rounded-full object-cover ring-2"
-    />
-  ) : (
-    <span
-      title={name}
-      className="bg-muted text-muted-foreground ring-background flex size-6 items-center justify-center rounded-full text-[0.625rem] font-semibold ring-2"
-    >
-      {name.slice(0, 1).toUpperCase()}
-    </span>
-  );
-}
-
 /** One loker in the mobile list: a compact card designed for touch, not a
  * squeezed table row. Tap → detail sheet, tap the status chip → status sheet,
  * swipe left → Not interested / Delete, swipe right → quick advance. */
@@ -41,10 +20,9 @@ export function ApplicationListItem({
 }: {
   application: Application;
 }) {
-  const { viewer, actions, openDetail, openStatus, swipeOpenId, setSwipeOpenId } = useBoard();
-  const myStatus = getMyStatus(application, viewer.id);
-  const quickNext = QUICK_ADVANCE[myStatus];
-  const appliedUsers = application.memberStatuses.filter((m) => m.status !== "WISHLIST");
+  const { actions, openDetail, openStatus, swipeOpenId, setSwipeOpenId } = useBoard();
+  const status = application.status;
+  const quickNext = QUICK_ADVANCE[status];
 
   const { offset, isDragging, handlers } = useSwipeAction({
     open: swipeOpenId === application.id,
@@ -97,7 +75,7 @@ export function ApplicationListItem({
         )}
       >
         {quickNext ? <Check className="mr-2 size-5" /> : <ListChecks className="mr-2 size-5" />}
-        {quickNext ? "Mark applied" : "Change status"}
+        {quickNext ? "Mark dilamar" : "Change status"}
       </div>
 
       {/* Trailing actions, revealed by swiping left */}
@@ -149,7 +127,7 @@ export function ApplicationListItem({
           "neu-raised-sm relative flex touch-pan-y gap-3 rounded-3xl p-3.5 outline-none focus-visible:neu-focus-ring",
           !isDragging && "transition-transform duration-300 ease-[cubic-bezier(0.2,0.9,0.3,1)]",
           !isDragging && offset === 0 && "neu-press",
-          myStatus === "NOT_INTERESTED" && "opacity-60",
+          status === "NOT_INTERESTED" && "opacity-60",
         )}
       >
         <Monogram text={application.company} />
@@ -164,7 +142,7 @@ export function ApplicationListItem({
             </div>
             <button
               type="button"
-              aria-label={`Your status: ${statusLabel(myStatus)}. Change status`}
+              aria-label={`Status: ${statusLabel(status)}. Change status`}
               onClick={(e) => {
                 e.stopPropagation();
                 if (swipeOpenId) {
@@ -175,7 +153,7 @@ export function ApplicationListItem({
               }}
               className="-m-3 flex shrink-0 items-center gap-0.5 rounded-full p-3 active:opacity-60"
             >
-              <StatusBadge status={myStatus} />
+              <StatusBadge status={status} />
               <ChevronDown className="text-muted-foreground size-3.5" />
             </button>
           </div>
@@ -187,27 +165,27 @@ export function ApplicationListItem({
           )}
 
           <div className="mt-2.5 flex items-center justify-between gap-2">
-            {appliedUsers.length > 0 ? (
-              <div className="flex min-w-0 items-center gap-1.5">
-                <div className="flex -space-x-1.5">
-                  {appliedUsers.slice(0, MAX_AVATARS).map((m) => (
-                    <MemberAvatar key={m.accountId} name={m.account.name} imageUrl={m.account.imageUrl} />
-                  ))}
-                </div>
-                <span className="text-muted-foreground truncate text-xs">
-                  {appliedUsers.length > MAX_AVATARS && `+${appliedUsers.length - MAX_AVATARS} `}
-                  applied
+            <div className="flex min-w-0 items-center gap-2">
+              {application.fit && <FitBadge fit={application.fit} />}
+              {application.deadline && (
+                <span
+                  className={cn(
+                    "text-muted-foreground inline-flex min-w-0 items-center gap-1 truncate text-xs",
+                    deadlineState(application.deadline) === "past" && "text-destructive",
+                    deadlineState(application.deadline) === "soon" &&
+                      "text-status-interview font-semibold",
+                  )}
+                >
+                  <CalendarClock className="size-3 shrink-0" />
+                  {formatDate(application.deadline)}
                 </span>
-              </div>
-            ) : (
-              <span className="text-muted-foreground text-xs">Nobody applied yet</span>
-            )}
+              )}
+            </div>
             <span
               className="text-muted-foreground shrink-0 font-mono text-[0.6875rem] tabular-nums"
               suppressHydrationWarning
             >
-              #{application.number} · {firstName(application.createdBy.name)} ·{" "}
-              {shortAgo(application.createdAt)}
+              #{application.number} · {shortAgo(application.foundAt)}
             </span>
           </div>
         </div>
