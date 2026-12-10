@@ -14,7 +14,6 @@ export default async function BoardPage() {
   return (
     <AppShell
       title="Job tracker"
-      contentClassName="max-w-[1600px]"
       actions={<AddApplicationDialog />}
       fab={
         <div className="lg:hidden">

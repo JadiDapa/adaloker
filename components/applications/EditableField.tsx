@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 
 const VARIANT_CLASSES = {
@@ -40,6 +40,7 @@ export function EditableField({
   variant = "inline",
   className,
   list,
+  multiline,
 }: {
   value: string;
   onSave: (value: string) => void;
@@ -49,6 +50,8 @@ export function EditableField({
   className?: string;
   /** Id of a <datalist> to attach for autocomplete suggestions — free text still works. */
   list?: string;
+  /** Wraps onto a second line (clipped after that) instead of truncating. */
+  multiline?: boolean;
 }) {
   const [draft, setDraft] = useSyncedDraft(value);
 
@@ -62,25 +65,31 @@ export function EditableField({
     else if (trimmed !== draft) setDraft(trimmed);
   };
 
-  return (
-    <input
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
-        if (e.key === "Escape") {
-          setDraft(value);
-          e.currentTarget.blur();
-        }
-      }}
-      placeholder={placeholder}
-      list={list}
-      className={cn(
-        "w-full min-w-0 border-none outline-none",
-        VARIANT_CLASSES[variant],
-        className,
-      )}
-    />
-  );
+  const props = {
+    value: draft,
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setDraft(e.target.value.replace(/\n/g, " ")),
+    onBlur: commit,
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.currentTarget.blur();
+      }
+      if (e.key === "Escape") {
+        setDraft(value);
+        e.currentTarget.blur();
+      }
+    },
+    placeholder,
+    title: value || undefined,
+    className: cn(
+      "w-full min-w-0 border-none outline-none",
+      VARIANT_CLASSES[variant],
+      multiline &&
+        "block max-h-10 resize-none overflow-hidden py-0 leading-5 whitespace-pre-wrap text-clip focus:overflow-y-auto",
+      className,
+    ),
+  };
+
+  return multiline ? <textarea rows={2} {...props} /> : <input list={list} {...props} />;
 }

@@ -284,7 +284,7 @@ function DetailContent({
       </Field>
 
       <Field label="Requirements">
-        <p className="whitespace-pre-wrap">{application.requirements ?? "—"}</p>
+        <p className="break-words whitespace-pre-wrap">{application.requirements ?? "—"}</p>
       </Field>
 
       <Separator />

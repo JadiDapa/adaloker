@@ -2,7 +2,8 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
-const KEY = "adaloker:hiddenColumns";
+/** Bump the suffix whenever column ids change, so stale preferences are ignored. */
+const KEY = "adaloker:hiddenColumns:v2";
 
 function subscribe(onChange: () => void) {
   window.addEventListener(KEY, onChange);
@@ -26,7 +27,8 @@ export function useHiddenColumns(defaultHidden: string[]) {
   const raw = useSyncExternalStore(subscribe, snapshot, () => null);
   const hidden = useMemo(() => {
     try {
-      return new Set<string>(raw ? (JSON.parse(raw) as string[]) : defaultHidden);
+      const stored: unknown = raw ? JSON.parse(raw) : null;
+      return new Set<string>(Array.isArray(stored) ? (stored as string[]) : defaultHidden);
     } catch {
       return new Set<string>(defaultHidden);
     }

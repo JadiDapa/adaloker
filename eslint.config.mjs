@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Local agent scratch files, not part of the app.
+    ".claude-runs/**",
     // Prisma client is generated code, not ours to lint.
     "generated/**",
     // Untracked copy of another project, kept only as a reference.

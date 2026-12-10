@@ -6,7 +6,6 @@ import { ToggleTheme } from "./ToggleTheme";
 import { NavLink } from "./NavLink";
 import { MobileTopBar } from "./MobileTopBar";
 import { BottomNav } from "./BottomNav";
-import { cn } from "@/lib/utils";
 
 /**
  * Shell for every authenticated page.
@@ -27,7 +26,6 @@ export function AppShell({
   backHref,
   backLabel,
   fab,
-  contentClassName,
 }: {
   children: React.ReactNode;
   title: string;
@@ -43,12 +41,10 @@ export function AppShell({
   backLabel?: string;
   /** Mobile-only floating action button (see `Fab`). */
   fab?: React.ReactNode;
-  /** Overrides the main content container's max-width — defaults to `max-w-5xl`. */
-  contentClassName?: string;
 }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-background lg:px-10 xl:px-20">
-      <header className="neu-raised-sm sticky top-0 z-40 my-6 hidden items-center justify-between rounded-full px-6 py-4 lg:flex">
+    <div className="flex min-h-dvh flex-col bg-background">
+      <header className="neu-raised-sm sticky top-0 z-40 mx-auto my-6 hidden w-[calc(100%-3rem)] max-w-[calc(1800px-3rem)] items-center justify-between rounded-full px-6 py-4 lg:flex">
         <Link href="/" className="flex items-center gap-2 font-semibold">
           <Image src="/images/logo.png" alt="Adaloker" width={32} height={32} />
           Adaloker
@@ -75,12 +71,7 @@ export function AppShell({
         actions={mobileActions}
       />
 
-      <main
-        className={cn(
-          "w-full flex-1 px-4 pt-1 pb-nav md:px-6 lg:px-4 lg:py-6",
-          contentClassName,
-        )}
-      >
+      <main className="mx-auto w-full max-w-[1800px] flex-1 px-4 pt-1 pb-nav md:px-6 lg:py-6">
         <div className="mb-4 lg:hidden">
           {mobileTitle ?? (
             <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight">{title}</h1>

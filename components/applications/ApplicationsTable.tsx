@@ -1,10 +1,9 @@
 "use client";
 
 import {
-  useRef,
   useState,
   useTransition,
-  type PointerEvent as ReactPointerEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
@@ -13,6 +12,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  CalendarClock,
   Columns3,
   ExternalLink,
   Info,
@@ -42,8 +42,6 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { RichTextViewer } from "@/components/ui/rich-text-editor";
 import { Input } from "@/components/ui/input";
 import { createJobApplication } from "@/app/action/job-application.action";
 import {
@@ -53,7 +51,6 @@ import {
 } from "@/servers/validators/job-application.validator";
 import type { ApplicationStatus, FitLevel } from "@/generated/prisma";
 import { deadlineState, formatDate, toDateKey } from "@/lib/dates";
-import { htmlToText } from "@/lib/html-text";
 import { FIT_LABEL } from "@/lib/job-labels";
 import { cn } from "@/lib/utils";
 import { FitBadge, StatusBadge, statusLabel } from "./StatusBadge";
@@ -72,9 +69,13 @@ import type { Application } from "./types";
 
 type Column = {
   id: string;
+  /** Name in the column menu. */
   label: string;
-  width: number;
-  sort?: SortKey;
+  /** Header lines, top to bottom — one per stacked value that can be named or sorted. */
+  headers: { label: string; sort?: SortKey }[];
+  /** `<col>` classes. The column without a width takes whatever is left, so the
+   * table always fits its container. */
+  col?: string;
   /** Can't be turned off in the column menu. */
   required?: boolean;
   cell: (app: Application, actions: BoardActions) => ReactNode;
@@ -82,60 +83,71 @@ type Column = {
 
 const muted = "text-muted-foreground";
 const NO_FIT = "NONE";
+/** Bare select trigger: the badge is the control. */
+const BADGE_TRIGGER =
+  "data-[size=default]:h-auto w-auto max-w-full border-none p-0 shadow-none [&_svg]:hidden";
+/** Inputs hug their text, so the rest of the cell still opens the detail sheet. */
+const HUG = "field-sizing-content w-auto max-w-full";
 
-function TruncatedText({ text }: { text: string | null }) {
-  const [expanded, setExpanded] = useState(false);
-  if (!text) return <span className={muted}>—</span>;
-  return (
-    <button
-      type="button"
-      aria-expanded={expanded}
-      onClick={() => setExpanded((e) => !e)}
-      title={expanded ? "Collapse" : "Show all"}
-      className={cn(
-        "w-full cursor-pointer text-left whitespace-pre-wrap",
-        !expanded && "line-clamp-2",
-      )}
-    >
-      {text}
-    </button>
-  );
-}
-
-function DateText({ date }: { date: Date | null }) {
-  return <span className={cn(muted, "text-sm whitespace-nowrap")}>{formatDate(date)}</span>;
+function Stack({ children }: { children: ReactNode }) {
+  return <div className="flex min-w-0 flex-col items-start gap-0.5">{children}</div>;
 }
 
 function editable(
   app: Application,
   actions: BoardActions,
   field: "position" | "company" | "location" | "category" | "salary" | "sourcePlatform",
-  extra?: { required?: boolean; list?: string; className?: string },
+  {
+    className,
+    ...props
+  }: { required?: boolean; multiline?: boolean; list?: string; className?: string } = {},
 ) {
   return (
     <EditableField
       value={app[field] ?? ""}
       onSave={(value) => actions.save(app, { [field]: value })}
       placeholder="—"
-      {...extra}
+      className={cn(HUG, className)}
+      {...props}
     />
   );
 }
 
-/** Column order follows the spreadsheet. */
+function DeadlineText({ date }: { date: Date | null }) {
+  const state = date ? deadlineState(date) : null;
+  const hint = state === "past" ? "Deadline passed" : state === "soon" ? "Deadline soon" : "Deadline";
+  return (
+    <span
+      className={cn(
+        "flex max-w-full items-center gap-1 px-1 text-xs",
+        state === "past" && "text-destructive",
+        state === "soon" && "text-status-interview font-semibold",
+        (state === null || state === "later") && muted,
+      )}
+      title={hint}
+    >
+      <CalendarClock aria-label={hint} className="size-3 shrink-0" />
+      <span className="truncate">{formatDate(date)}</span>
+    </span>
+  );
+}
+
+/** Related spreadsheet columns are stacked in one cell so the table fits without
+ * sideways scrolling. Requirements and notes live in the detail sheet only. */
 const COLUMNS: Column[] = [
   {
     id: "number",
     label: "#",
-    width: 56,
-    sort: "number",
+    headers: [{ label: "#", sort: "number" }],
+    col: "w-12 xl:w-14",
     required: true,
     cell: (app) => <span className={muted}>{app.number}</span>,
   },
   {
     id: "externalId",
     label: "ID",
-    width: 140,
+    headers: [{ label: "ID" }],
+    col: "w-28",
     cell: (app) => (
       <span className={cn(muted, "block truncate font-mono text-xs")} title={app.externalId ?? ""}>
         {app.externalId ?? "—"}
@@ -143,254 +155,146 @@ const COLUMNS: Column[] = [
     ),
   },
   {
-    id: "foundAt",
-    label: "Found",
-    width: 110,
-    sort: "foundAt",
-    cell: (app) => <DateText date={app.foundAt} />,
-  },
-  {
-    id: "postedAt",
-    label: "Posted",
-    width: 110,
-    sort: "postedAt",
-    cell: (app) => <DateText date={app.postedAt} />,
-  },
-  {
-    id: "sourcePlatform",
-    label: "Source",
-    width: 120,
-    cell: (app, actions) =>
-      editable(app, actions, "sourcePlatform", { list: SOURCE_PLATFORM_DATALIST_ID }),
-  },
-  {
     id: "position",
-    label: "Position",
-    width: 220,
-    sort: "position",
+    label: "Position / Company",
+    headers: [
+      { label: "Position", sort: "position" },
+      { label: "Company", sort: "company" },
+    ],
     required: true,
-    cell: (app, actions) =>
-      editable(app, actions, "position", { required: true, className: "font-medium" }),
+    cell: (app, actions) => (
+      <Stack>
+        {editable(app, actions, "position", {
+          required: true,
+          multiline: true,
+          className: "font-semibold",
+        })}
+        {editable(app, actions, "company", {
+          required: true,
+          className: cn(muted, "text-xs"),
+        })}
+      </Stack>
+    ),
   },
   {
-    id: "company",
-    label: "Company",
-    width: 180,
-    sort: "company",
-    required: true,
-    cell: (app, actions) => editable(app, actions, "company", { required: true }),
+    id: "source",
+    label: "Source / Found",
+    headers: [{ label: "Source" }, { label: "Found", sort: "foundAt" }],
+    col: "w-28 xl:w-32",
+    cell: (app, actions) => (
+      <Stack>
+        {editable(app, actions, "sourcePlatform", { list: SOURCE_PLATFORM_DATALIST_ID })}
+        <span className={cn(muted, "px-1 text-xs")} title="Found">
+          {formatDate(app.foundAt)}
+        </span>
+        {app.postedAt && (
+          <span
+            className={cn(muted, "max-w-full truncate px-1 text-[0.6875rem] opacity-80")}
+            title={`Posted ${formatDate(app.postedAt)}`}
+          >
+            Post {formatDate(app.postedAt)}
+          </span>
+        )}
+      </Stack>
+    ),
   },
   {
     id: "location",
-    label: "Location",
-    width: 160,
-    cell: (app, actions) => editable(app, actions, "location"),
-  },
-  {
-    id: "category",
-    label: "Category",
-    width: 160,
-    sort: "category",
-    cell: (app, actions) => editable(app, actions, "category"),
-  },
-  {
-    id: "fit",
-    label: "Fit",
-    width: 140,
-    sort: "fit",
+    label: "Location / Category",
+    headers: [{ label: "Location" }, { label: "Category", sort: "category" }],
+    col: "w-[16%]",
     cell: (app, actions) => (
-      <Select
-        value={app.fit ?? NO_FIT}
-        onValueChange={(v) => actions.save(app, { fit: v === NO_FIT ? "" : (v as FitLevel) })}
-      >
-        <SelectTrigger
-          aria-label="Fit"
-          className="h-auto w-auto border-none p-0 shadow-none [&_svg]:hidden"
-        >
-          {app.fit ? <FitBadge fit={app.fit} /> : <span className={muted}>—</span>}
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NO_FIT}>—</SelectItem>
-          {FitLevelValues.map((f) => (
-            <SelectItem key={f} value={f}>
-              {FIT_LABEL[f]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <Stack>
+        {editable(app, actions, "location", { multiline: true })}
+        {editable(app, actions, "category", { className: cn(muted, "text-xs") })}
+      </Stack>
     ),
   },
   {
-    id: "requirements",
-    label: "Requirements",
-    width: 240,
-    cell: (app) => (
-      <div className="text-xs whitespace-normal">
-        <TruncatedText text={app.requirements} />
-      </div>
+    id: "pay",
+    label: "Salary / Deadline",
+    headers: [{ label: "Salary" }, { label: "Deadline", sort: "deadline" }],
+    col: "w-32 xl:w-36",
+    cell: (app, actions) => (
+      <Stack>
+        {editable(app, actions, "salary", { multiline: true })}
+        <DeadlineText date={app.deadline} />
+      </Stack>
     ),
-  },
-  {
-    id: "deadline",
-    label: "Deadline",
-    width: 120,
-    sort: "deadline",
-    cell: (app) => {
-      const state = app.deadline ? deadlineState(app.deadline) : null;
-      return (
-        <span
-          className={cn(
-            "text-sm whitespace-nowrap",
-            state === "past" && "text-destructive",
-            state === "soon" && "text-status-interview font-semibold",
-            (state === null || state === "later") && muted,
-          )}
-          title={state === "past" ? "Past" : state === "soon" ? "Deadline soon" : undefined}
-        >
-          {formatDate(app.deadline)}
-        </span>
-      );
-    },
-  },
-  {
-    id: "salary",
-    label: "Salary",
-    width: 160,
-    cell: (app, actions) => editable(app, actions, "salary"),
-  },
-  {
-    id: "jobUrl",
-    label: "Link",
-    width: 60,
-    cell: (app) =>
-      app.jobUrl ? (
-        <Link
-          href={app.jobUrl}
-          target="_blank"
-          rel="noreferrer"
-          title={app.jobUrl}
-          aria-label="Open posting"
-          className="text-muted-foreground hover:text-foreground inline-flex size-8 items-center justify-center"
-        >
-          <ExternalLink className="size-4" />
-        </Link>
-      ) : (
-        <span className={muted}>—</span>
-      ),
   },
   {
     id: "status",
-    label: "Status",
-    width: 150,
-    sort: "status",
+    label: "Status / Fit",
+    headers: [
+      { label: "Status", sort: "status" },
+      { label: "Fit", sort: "fit" },
+    ],
+    col: "w-32 xl:w-36",
     required: true,
     cell: (app, actions) => (
-      <Select
-        value={app.status}
-        onValueChange={(v) => actions.setStatus(app, v as ApplicationStatus)}
-      >
-        <SelectTrigger
-          aria-label="Status"
-          className="h-auto w-auto border-none p-0 shadow-none [&_svg]:hidden"
+      <Stack>
+        <Select
+          value={app.status}
+          onValueChange={(v) => actions.setStatus(app, v as ApplicationStatus)}
         >
-          <StatusBadge status={app.status} />
-        </SelectTrigger>
-        <SelectContent>
-          {ApplicationStatusValues.map((s) => (
-            <SelectItem key={s} value={s}>
-              {statusLabel(s)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <SelectTrigger aria-label="Status" className={BADGE_TRIGGER}>
+            <StatusBadge status={app.status} />
+          </SelectTrigger>
+          <SelectContent>
+            {ApplicationStatusValues.map((s) => (
+              <SelectItem key={s} value={s}>
+                {statusLabel(s)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={app.fit ?? NO_FIT}
+          onValueChange={(v) => actions.save(app, { fit: v === NO_FIT ? "" : (v as FitLevel) })}
+        >
+          <SelectTrigger aria-label="Fit" className={BADGE_TRIGGER}>
+            {app.fit ? <FitBadge fit={app.fit} /> : <span className={cn(muted, "px-2")}>—</span>}
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_FIT}>—</SelectItem>
+            {FitLevelValues.map((f) => (
+              <SelectItem key={f} value={f}>
+                {FIT_LABEL[f]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Stack>
     ),
   },
   {
-    id: "appliedAt",
-    label: "Dilamar",
-    width: 150,
+    id: "applied",
+    label: "Dilamar / Updated",
+    headers: [{ label: "Dilamar" }, { label: "Updated", sort: "statusUpdatedAt" }],
+    col: "w-34 xl:w-36",
     cell: (app, actions) => (
-      <input
-        key={app.appliedAt?.toString() ?? "none"}
-        type="date"
-        aria-label="Tanggal dilamar"
-        defaultValue={app.appliedAt ? toDateKey(app.appliedAt) : ""}
-        onChange={(e) => actions.save(app, { appliedAt: e.target.value })}
-        className={cn(muted, "w-full bg-transparent text-sm outline-none")}
-      />
+      <Stack>
+        <span className={cn(muted, "text-[0.6875rem] leading-4")}>Dilamar</span>
+        <input
+          key={app.appliedAt?.toString() ?? "none"}
+          type="date"
+          aria-label="Tanggal dilamar"
+          defaultValue={app.appliedAt ? toDateKey(app.appliedAt) : ""}
+          onChange={(e) => actions.save(app, { appliedAt: e.target.value })}
+          className="w-full min-w-0 bg-transparent text-xs outline-none focus-visible:neu-focus-ring"
+        />
+        <span
+          className={cn(muted, "max-w-full truncate text-[0.6875rem] leading-4")}
+          title={`Status updated ${formatDate(app.statusUpdatedAt)}`}
+        >
+          Upd {formatDate(app.statusUpdatedAt)}
+        </span>
+      </Stack>
     ),
-  },
-  {
-    id: "statusUpdatedAt",
-    label: "Status updated",
-    width: 140,
-    sort: "statusUpdatedAt",
-    cell: (app) => <DateText date={app.statusUpdatedAt} />,
-  },
-  {
-    id: "notes",
-    label: "Note",
-    width: 200,
-    cell: (app) =>
-      app.notes ? (
-        <Popover>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              className={cn(muted, "line-clamp-2 w-full text-left text-xs whitespace-normal")}
-            >
-              {htmlToText(app.notes)}
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="max-h-80 w-80 overflow-y-auto">
-            <RichTextViewer html={app.notes} />
-          </PopoverContent>
-        </Popover>
-      ) : (
-        <span className={muted}>—</span>
-      ),
   },
 ];
 
-const DEFAULT_HIDDEN = ["externalId", "postedAt", "statusUpdatedAt"];
-const ACTIONS_WIDTH = 90;
-/** A sliver of trailing, unstyled column so the row's shadow (applied to
- * the <tr>, which doesn't clip to border-radius) has room to bleed past the
- * last visible cell without visibly cutting into its rounded corner. */
-const FILLER_WIDTH = 8;
-const MIN_COLUMN_WIDTH = 56;
-const MAX_COLUMN_WIDTH = 600;
-
-/** Drag handle on a column's right edge — mirrors Excel's column-resize gesture. */
-function ResizeHandle({ onResize }: { onResize: (dx: number) => void }) {
-  const lastX = useRef(0);
-
-  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    lastX.current = e.clientX;
-
-    const handleMove = (ev: PointerEvent) => {
-      const dx = ev.clientX - lastX.current;
-      lastX.current = ev.clientX;
-      onResize(dx);
-    };
-    const handleUp = () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerup", handleUp);
-    };
-    window.addEventListener("pointermove", handleMove);
-    window.addEventListener("pointerup", handleUp);
-  };
-
-  return (
-    <div
-      onPointerDown={handlePointerDown}
-      onClick={(e) => e.stopPropagation()}
-      className="absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize touch-none select-none hover:bg-primary/40 active:bg-primary/60"
-    />
-  );
-}
+const DEFAULT_HIDDEN = ["externalId"];
 
 function FilterSelect({
   label,
@@ -420,9 +324,8 @@ function FilterSelect({
   );
 }
 
-/** Desktop (`lg+`) board view — a resizable, sortable, inline-editable table that
- * scrolls horizontally. Filter/sort state lives in the board (shared with the
- * mobile list). */
+/** Desktop (`lg+`) board view — a sortable, inline-editable table that always fits
+ * the page width. Filter/sort state lives in the board (shared with the mobile list). */
 export function ApplicationsTable({
   filters,
   hasApplications,
@@ -431,21 +334,7 @@ export function ApplicationsTable({
   hasApplications: boolean;
 }) {
   const { hidden, toggle } = useHiddenColumns(DEFAULT_HIDDEN);
-  const [widths, setWidths] = useState<Record<string, number>>({});
   const columns = COLUMNS.filter((c) => c.required || !hidden.has(c.id));
-  const widthOf = (c: Column) => widths[c.id] ?? c.width;
-  const tableWidth =
-    columns.reduce((sum, c) => sum + widthOf(c), 0) + ACTIONS_WIDTH + FILLER_WIDTH;
-
-  const resizeColumn = (column: Column, dx: number) => {
-    setWidths((w) => ({
-      ...w,
-      [column.id]: Math.min(
-        MAX_COLUMN_WIDTH,
-        Math.max(MIN_COLUMN_WIDTH, (w[column.id] ?? column.width) + dx),
-      ),
-    }));
-  };
 
   const asOptions = (values: string[]) => values.map((v) => ({ value: v, label: v }));
 
@@ -526,46 +415,29 @@ export function ApplicationsTable({
           No applications match your search or filters.
         </p>
       ) : (
-        <div className="scrollbar-thin overflow-x-auto rounded-2xl pr-1 pb-2.5">
-          <Table
-            className="table-fixed border-separate [border-spacing:0_0.5rem]"
-            style={{ width: tableWidth, minWidth: "100%" }}
-          >
+        // No sideways scroll to clip, so let the rows' shadows spill out.
+        <div className="pb-2.5 [&>[data-slot=table-container]]:overflow-visible">
+          <Table className="table-fixed border-separate [border-spacing:0_0.5rem]">
             <colgroup>
               {columns.map((c) => (
-                <col key={c.id} style={{ width: widthOf(c) }} />
+                <col key={c.id} className={c.col} />
               ))}
-              <col style={{ width: ACTIONS_WIDTH }} />
-              <col style={{ width: FILLER_WIDTH }} />
+              <col className="w-26 xl:w-28" />
             </colgroup>
-            <TableHeader className="neu-flat rounded-xl [&_tr]:border-none">
+            <TableHeader className="neu-flat [&_tr]:border-none">
               <TableRow className="hover:neu-flat">
                 {columns.map((c) => (
-                  <TableHead
-                    key={c.id}
-                    onClick={c.sort ? () => filters.toggleSort(c.sort!) : undefined}
-                    className={cn(
-                      "neu-flat text-muted-foreground relative text-xs font-semibold tracking-wide uppercase",
-                      c.id === "number" && "sticky left-0 z-20",
-                      c.sort && "hover:text-foreground cursor-pointer select-none",
-                    )}
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      {c.label}
-                      {c.sort &&
-                        (filters.sortKey !== c.sort ? (
-                          <ArrowUpDown className="size-3 opacity-40" />
-                        ) : filters.sortDir === "asc" ? (
-                          <ArrowUp className="size-3" />
-                        ) : (
-                          <ArrowDown className="size-3" />
-                        ))}
-                    </span>
-                    <ResizeHandle onResize={(dx) => resizeColumn(c, dx)} />
+                  <TableHead key={c.id} className="h-auto px-2 py-1 align-bottom">
+                    <div className="flex flex-col items-start">
+                      {c.headers.map((h) => (
+                        <HeaderLabel key={h.label} {...h} filters={filters} />
+                      ))}
+                    </div>
                   </TableHead>
                 ))}
-                <TableHead className="neu-flat" />
-                <TableHead className="neu-flat" />
+                <TableHead className="h-auto px-2">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -581,8 +453,35 @@ export function ApplicationsTable({
   );
 }
 
-const ROW_CLASS =
-  "rounded-xl [&>td:first-child]:rounded-l-xl [&>td:nth-last-child(2)]:rounded-r-xl";
+function HeaderLabel({
+  label,
+  sort,
+  filters,
+}: {
+  label: string;
+  sort?: SortKey;
+  filters: ApplicationFilters;
+}) {
+  const text = "text-muted-foreground px-1 text-xs leading-5 font-semibold tracking-wide uppercase";
+  if (!sort) return <span className={text}>{label}</span>;
+
+  const Icon =
+    filters.sortKey !== sort ? ArrowUpDown : filters.sortDir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <button
+      type="button"
+      onClick={() => filters.toggleSort(sort)}
+      aria-label={`Sort by ${label}`}
+      className={cn(text, "hover:text-foreground flex max-w-full cursor-pointer items-center gap-1")}
+    >
+      <span className="truncate">{label}</span>
+      <Icon className={cn("size-3 shrink-0", filters.sortKey !== sort && "opacity-40")} />
+    </button>
+  );
+}
+
+const ROW_CLASS = "rounded-xl [&>td:first-child]:rounded-l-xl [&>td:last-child]:rounded-r-xl";
+const CELL_CLASS = "overflow-hidden px-2 py-2 text-sm";
 
 function ApplicationRow({
   application,
@@ -593,28 +492,45 @@ function ApplicationRow({
 }) {
   const { actions, openDetail } = useBoard();
 
+  const handleClick = (e: ReactMouseEvent<HTMLTableRowElement>) => {
+    const target = e.target as HTMLElement;
+    // Select menus are portals: their clicks bubble here through React, not the DOM.
+    if (!e.currentTarget.contains(target)) return;
+    if (target.closest("a, button, input, textarea")) return;
+    if (window.getSelection()?.toString()) return;
+    openDetail(application.id);
+  };
+
   return (
     <TableRow
+      onClick={handleClick}
       className={cn(
-        "neu-raised-sm hover:neu-raised",
+        "neu-raised-sm hover:neu-raised h-22 cursor-pointer",
         ROW_CLASS,
         (application.status === "NOT_INTERESTED" || application.status === "EXPIRED") &&
           "opacity-60",
       )}
     >
       {columns.map((c) => (
-        <TableCell
-          key={c.id}
-          className={cn(
-            "overflow-hidden text-sm text-ellipsis",
-            c.id === "number" && "neu-flat sticky left-0 z-10",
-          )}
-        >
+        <TableCell key={c.id} className={CELL_CLASS}>
           {c.cell(application, actions)}
         </TableCell>
       ))}
-      <TableCell>
-        <div className="flex items-center justify-end gap-1">
+      <TableCell className="px-1">
+        <div className="flex items-center justify-end">
+          {application.jobUrl && (
+            <Button asChild variant="ghost" size="icon" className="size-8">
+              <Link
+                href={application.jobUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={application.jobUrl}
+                aria-label="Open posting"
+              >
+                <ExternalLink className="size-4" />
+              </Link>
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon"
@@ -637,7 +553,6 @@ function ApplicationRow({
           </Button>
         </div>
       </TableCell>
-      <TableCell />
     </TableRow>
   );
 }
@@ -675,20 +590,24 @@ function QuickAddRow({ columns }: { columns: Column[] }) {
       }}
       placeholder={placeholder}
       aria-label={`New loker ${field}`}
-      className="h-8 border-none bg-transparent px-1 shadow-none focus-visible:ring-0"
+      className="h-8 w-full border-none bg-transparent px-1 text-sm shadow-none focus-visible:ring-0"
     />
   );
 
   return (
     <TableRow className={cn("neu-flat border-dashed", ROW_CLASS)}>
       {columns.map((c) => (
-        <TableCell key={c.id} className={cn(c.id === "number" && "neu-flat sticky left-0 z-10")}>
+        <TableCell key={c.id} className={CELL_CLASS}>
           {c.id === "number" && <Plus className={cn(muted, "size-3.5")} />}
-          {c.id === "position" && input("position", "Position…")}
-          {c.id === "company" && input("company", "Company…")}
+          {c.id === "position" && (
+            <Stack>
+              {input("position", "Position…")}
+              {input("company", "Company…")}
+            </Stack>
+          )}
         </TableCell>
       ))}
-      <TableCell className="text-right">
+      <TableCell className="px-1 text-right">
         <Button
           size="icon"
           className="size-8"
@@ -700,7 +619,6 @@ function QuickAddRow({ columns }: { columns: Column[] }) {
           <Plus className="size-4" />
         </Button>
       </TableCell>
-      <TableCell />
     </TableRow>
   );
 }

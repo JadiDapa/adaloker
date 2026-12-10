@@ -137,8 +137,8 @@ touches data.**
   `shadcn` CLI
 - `components/shared/` — `AppShell` (nav shell used by every authenticated page),
   `ToggleTheme`
-- `components/applications/` — `ApplicationsBoard`, `ApplicationsTable` (spreadsheet columns,
-  show/hide kept in localStorage), `ApplicationList` (mobile), `ApplicationForm`
+- `components/applications/` — `ApplicationsBoard`, `ApplicationsTable` (stacked columns that fit
+  the page without sideways scroll, show/hide kept in localStorage), `ApplicationList` (mobile), `ApplicationForm`
   (create + edit), `AddApplicationDialog` (manual + AI dump + URL), `StatusBadge`
 - `components/profile/` — `ProfileForm` (AI dump card + manual form with
   `useFieldArray` for experience/education)

@@ -14,7 +14,6 @@ export function PageSkeleton({
     <AppShell
       title=""
       mobileTitle={<Skeleton className="h-8 w-48 rounded-xl" />}
-      contentClassName="max-w-[1440px]"
     >
       <div aria-busy="true" aria-label="Loading" className="space-y-3">
         <Skeleton className="hidden h-8 w-64 rounded-xl lg:block" />
